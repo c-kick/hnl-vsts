@@ -103,6 +103,11 @@ its tests (see the [main readme](../../README.md)).
 
 ## Changelog
 
+### 0.6.2 (2026-11-28)
+
+- Fixed: a line about a failed assertion (`NanoVG.cpp`, line 1016) was written to the log each time the window
+  drew a text with nothing in it. Nothing was drawn wrongly. Reported from Reaper on Linux.
+
 ### 0.6.1 (2026-11-28)
 
 - Fixed: on Windows, on a display set to another scale than 100 %, clicks could land beside what was drawn, so that
