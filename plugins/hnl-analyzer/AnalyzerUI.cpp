@@ -1006,7 +1006,7 @@ private:
         fontSize(size);
         textAlign(align);
         fillColor(colour);
-        this->text(x, y, text, nullptr);
+        if (text != nullptr && text[0] != '\0') this->text(x, y, text, nullptr); // DPF logs a failed assertion for every empty text
     }
     void label(const std::string& text, float x, float y, float size, const Color& colour, int align) { label(text.c_str(), x, y, size, colour, align); }
 

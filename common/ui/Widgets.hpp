@@ -36,7 +36,7 @@ template <class C> void label(C& c, const char* text, float x, float y, float si
     c.fontSize(size);
     c.textAlign(align);
     c.fillColor(colour);
-    c.text(x, y, text, nullptr);
+    if (text != nullptr && text[0] != '\0') c.text(x, y, text, nullptr); // DPF logs a failed assertion for every empty text
 }
 
 template <class C> void triangle(C& c, float x0, float y0, float x1, float y1, float x2, float y2, const DGL_NAMESPACE::Color& colour) {

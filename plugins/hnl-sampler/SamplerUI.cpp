@@ -957,7 +957,7 @@ private:
         fontSize(size);
         textAlign(align);
         fillColor(colour);
-        this->text(x, y, text, nullptr);
+        if (text != nullptr && text[0] != '\0') this->text(x, y, text, nullptr); // DPF logs a failed assertion for every empty text
     }
     /** Text cut to a width, with two dots where it was cut. */
     void fitted(std::string text, float x, float y, float size, float width, const Color& colour, int align = ALIGN_LEFT | ALIGN_MIDDLE) {

@@ -482,7 +482,7 @@ private:
         fontSize(size);
         textAlign(align);
         fillColor(colour);
-        this->text(x, y, text, nullptr);
+        if (text != nullptr && text[0] != '\0') this->text(x, y, text, nullptr); // DPF logs a failed assertion for every empty text
     }
     void line(float x0, float y0, float x1, float y1, float width, const Color& colour) {
         beginPath();

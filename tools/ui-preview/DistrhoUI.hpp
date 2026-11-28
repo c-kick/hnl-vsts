@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -206,6 +207,10 @@ public:
     void fontSize(float s) { size_ = s; }
     void textAlign(int a) { align_ = a; }
     float text(float x, float y, const char* s, const char*) {
+        if (s == nullptr || s[0] == '\0') { // DPF refuses this and logs a failed assertion each time: a test that gets here fails
+            std::fprintf(stderr, "empty text drawn at %.0f, %.0f\n", x, y);
+            std::abort();
+        }
         char head[160];
         std::snprintf(head, sizeof(head), "<text x=\"%.2f\" y=\"%.2f\" font-size=\"%.2f\" text-anchor=\"%s\" ", x, y, size_,
                       (align_ & ALIGN_CENTER) ? "middle" : (align_ & ALIGN_RIGHT) ? "end" : "start");
