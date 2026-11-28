@@ -20,7 +20,7 @@ trap 'rm -f "/dev/shm/$HNL_LINK_NAME"' EXIT
 # The classic look from an empty settings folder, as a new user has it.
 export HNL_SETTINGS_DIR="$PWD/$OUT/settings"
 rm -rf "$HNL_SETTINGS_DIR"
-for mode in default busy reference masters live file menu help master; do "$OUT/preview" "$OUT/$mode.svg" $mode; done
+for mode in default busy reference masters live file menu help master inspect stats; do "$OUT/preview" "$OUT/$mode.svg" $mode; done
 # The other looks, as someone who chose one has them.
 mkdir -p "$HNL_SETTINGS_DIR"
 for look in hifi-black hifi-silver; do

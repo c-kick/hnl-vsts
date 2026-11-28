@@ -25,6 +25,7 @@ int main(int argc, char** argv) {
     const std::string mode = argc > 2 ? argv[2] : "default";
     static Engine engine;
     static int token;
+    const bool withMaster = mode == "master" || mode == "inspect" || mode == "stats"; // HNL Master in the song; the last two with the mouse on the track
     Engine::of(&token, &engine);
     DISTRHO::UI::instancePointer() = &token;
 
@@ -37,7 +38,7 @@ int main(int argc, char** argv) {
     } else if (mode != "default") {
         if (mode == "reference") References().save(demo::measured("Reference master", 0.8, 196.0, 3.2, 0.5), View());
         if (mode == "reference") engine.setCompleted(demo::measured("Earlier take", 0.9, 204.0));
-        Analysis a = demo::measured("Demo track");
+        Analysis a = demo::measured("Demo track", 1.0, 212.0, 1.5, 0.22, withMaster); // with HNL Master in the song: its gain reduction too
         if (mode == "live") { // the meter itself, running: the song played into it
             std::vector<float> l, r;
             demo::song(44100.0, 212.0, l, r);
@@ -54,7 +55,7 @@ int main(int argc, char** argv) {
         if (mode != "live") engine.setCompleted(a);
     }
     std::unique_ptr<hnl::link::Publisher> master; // an HNL Master at work on a loud chorus
-    if (mode == "master") {
+    if (withMaster) {
         using namespace hnl::link;
         master.reset(new Publisher(kMaster, 10u << 8));
         const float figures[][2] = {{kMasterInL, -5.8f}, {kMasterInR, -6.1f}, {kMasterGrLow, -1.7f}, {kMasterGrMid, -0.6f}, {kMasterGrHigh, -0.2f}, {kMasterGrLimiter, -2.4f},
@@ -64,7 +65,7 @@ int main(int argc, char** argv) {
     }
     DISTRHO::UI* ui = DISTRHO::createUI();
     if (master != nullptr) master->advance(512); // it processes
-    if (mode == "busy" || mode == "help" || mode == "menu" || mode == "master") { // targets the track does not reach with gain alone
+    if (mode == "busy" || mode == "help" || mode == "menu" || withMaster) { // targets the track does not reach with gain alone
         ui->parameterChanged(kTargetLufs, -8.0f);
         ui->parameterChanged(kMaxTruePeak, -1.0f);
         ui->parameterChanged(kPrefPlr, 7.5f);
@@ -107,6 +108,12 @@ int main(int argc, char** argv) {
         DISTRHO::MotionEvent move; // the advisor's figures
         move.pos.x = 700;
         move.pos.y = 560;
+        ui->onMotion(move);
+    }
+    if (mode == "inspect" || mode == "stats") {
+        DISTRHO::MotionEvent move; // on a loud chorus, or on the names of the rows of gain reduction
+        move.pos.x = mode == "inspect" ? 742 : 40;
+        move.pos.y = 300;
         ui->onMotion(move);
     }
     ui->uiIdle();

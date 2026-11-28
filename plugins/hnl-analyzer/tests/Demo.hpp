@@ -50,14 +50,31 @@ inline void song(double fs, double seconds, std::vector<float>& l, std::vector<f
 }
 
 /** The song measured: what a capture of it gives. The other arguments make a second, different master of it. */
-inline hnl::analyzer::Analysis measured(const char* name, double gain = 1.0, double seconds = 212.0, double drive = 1.5, double bright = 0.22) {
+inline hnl::analyzer::Analysis measured(const char* name, double gain = 1.0, double seconds = 212.0, double drive = 1.5, double bright = 0.22, bool reduced = false) {
     using namespace hnl::analyzer;
     std::vector<float> l, r;
     song(44100.0, seconds, l, r, drive, bright);
     for (size_t i = 0; i < l.size(); ++i) { l[i] *= static_cast<float>(gain); r[i] *= static_cast<float>(gain); }
     std::unique_ptr<Meter> meter(new Meter());
     meter->prepare(44100.0);
-    meter->process(l.data(), r.data(), static_cast<uint32_t>(l.size()));
+    if (!reduced) {
+        meter->process(l.data(), r.data(), static_cast<uint32_t>(l.size()));
+    } else { // with an HNL Master before it, whose compressor and limiter work harder where the song is louder
+        const size_t block = 2205;
+        for (size_t at = 0; at < l.size(); at += block) {
+            const size_t n = std::min(block, l.size() - at);
+            float peak = 0.0f;
+            double low = 0.0;
+            for (size_t i = at; i < at + n; ++i) {
+                peak = std::max(peak, std::max(std::fabs(l[i]), std::fabs(r[i])));
+                low += 0.02 * (0.5 * (l[i] + r[i]) - low);
+            }
+            const float over = std::max(0.0f, 20.0f * std::log10(std::max(peak, 1e-6f)) + 7.0f); // dB above where it starts to work
+            const float gr[kReductions] = {-0.9f * over - 3.0f * static_cast<float>(std::fabs(low)), -0.35f * over, -0.12f * over, -1.1f * over};
+            meter->setReduction(gr);
+            meter->process(l.data() + at, r.data() + at, static_cast<uint32_t>(n));
+        }
+    }
     meter->flush();
     Analysis a;
     meter->snapshot(a.r);

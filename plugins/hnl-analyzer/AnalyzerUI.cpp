@@ -73,6 +73,7 @@ const Rect kStatusBox = {750, 110, 428, 26};
 const Rect kNameBox = {790, 142, 180, 22};
 const Rect kReportBox = {1018, 142, 160, 22}; // COPY, TXT, MD, JSON
 const Rect kWaveBox = {22, 212, 1156, 182};
+const float kReductionShown = 9.0f; // dB of gain reduction at which a row of the TRACK panel is at its brightest
 const Rect kStatBox = {22, 444, 280, 206}, kWindowBox = {72, 656, 230, 20}, kRefKindBox = {172, 682, 130, 20};
 const Rect kHistBox = {334, 444, 260, 102}, kSpecBox = {334, 596, 260, 102};
 const Rect kAdvBox = {626, 524, 260, 174};
@@ -506,7 +507,11 @@ protected:
             return true;
         }
         if (drag_ < 0) {
-            if (help_.motion(x, y)) repaint();
+            // Over the TRACK panel the place of the mouse is read out there (drawInspection), so it is drawn again as it moves.
+            const bool over = kWaveBox.contains(hoverX_, hoverY_) || kWaveBox.contains(x, y);
+            hoverX_ = x;
+            hoverY_ = y;
+            if (help_.motion(x, y) || over) repaint();
             return false;
         }
         const float range = (ev.mod & kModifierShift) ? 1200.0f : 200.0f;
@@ -607,6 +612,7 @@ private:
         master_ = masters_.empty() ? -1 : 0;
         for (size_t i = 0; i < masters_.size(); ++i)
             if (masters_[i].id == masterPick_) master_ = static_cast<int>(i);
+        if (engine_ != nullptr) engine_->setMaster(masterPick_); // the engine keeps the gain reduction of the same one
 
         LinkView v;
         for (std::string& c : v.cell) c = "--";
@@ -1179,7 +1185,11 @@ private:
         panel(kWavePanel, "TRACK");
         screen(kWaveBox, true);
         const float x0 = kWaveBox.x + 40, w = kWaveBox.w - 48;
-        const float waveTop = kWaveBox.y + 6, waveH = 44, loudTop = kWaveBox.y + 104, loudH = 60, axisY = kWaveBox.y + kWaveBox.h - 9;
+        // With an HNL Master in the song its gain reduction gets a strip of its own between the two, and they make room for it.
+        const bool reduced = !a.empty() && r.hasReduction();
+        const float waveTop = kWaveBox.y + 6, waveH = reduced ? 29 : 44, axisY = kWaveBox.y + kWaveBox.h - 9;
+        const float grTop = kWaveBox.y + 73, grRow = 8, grGap = 1;
+        const float loudTop = kWaveBox.y + (reduced ? 116 : 104), loudH = reduced ? 48 : 60;
         const double top = -3.0, bottom = -39.0; // LUFS shown
         const auto loudY = [&](double lufs) { return loudTop + loudH * static_cast<float>(std::clamp((top - lufs) / (top - bottom), 0.0, 1.0)); };
 
@@ -1216,6 +1226,49 @@ private:
             strokeColor(rgb(k.accent));
             strokeWidth(1);
             stroke();
+        }
+
+        // The gain reduction: a row for each stage, the brighter the deeper the reduction, at its
+        // brightest from kReductionShown dB on.
+        if (reduced) {
+            static const char* const kStage[kReductions] = {"LOW", "MID", "HIGH", "LIM"};
+            const double grSpan = r.grCount * r.grStep;
+            const int columns = static_cast<int>(w * std::min(1.0, grSpan / span));
+            for (int s = 0; s < kReductions; ++s) {
+                const float top = grTop + s * (grRow + grGap);
+                const uint32_t colour = s == kReductionLimiter ? k.red : k.yellow;
+                label(kStage[s], kWaveBox.x + 8, top + grRow * 0.5f, 7, rgb(k.dim), ALIGN_LEFT | ALIGN_MIDDLE);
+                beginPath();
+                rect(x0, top, w, grRow);
+                fillColor(rgb(k.dim, 0.08f));
+                fill();
+                const int kShades = 8; // each drawn as one path
+                for (int step = 0; step < kShades; ++step) {
+                    beginPath();
+                    bool any = false;
+                    for (int px = 0; px < columns; ++px) {
+                        const int from = static_cast<int>(static_cast<double>(px) / columns * r.grCount);
+                        const int to = std::max(from + 1, static_cast<int>(static_cast<double>(px + 1) / columns * r.grCount));
+                        float v = r.gr[s][std::min(from, r.grCount - 1)];
+                        for (int i = from + 1; i < to && i < r.grCount; ++i) v = std::min(v, r.gr[s][i]);
+                        const float depth = std::min(1.0f, -v / kReductionShown);
+                        if (depth < 0.01f || std::min(kShades - 1, static_cast<int>(depth * kShades)) != step) continue;
+                        rect(x0 + px, top, 1, grRow);
+                        any = true;
+                    }
+                    if (!any) continue;
+                    fillColor(rgb(colour, 0.1f + 0.9f * (step + 1) / kShades));
+                    fill();
+                }
+                // What it took off at most, behind the row.
+                if (r.grDeepest[s] < -0.05f) {
+                    beginPath();
+                    rect(x0 + w - 24, top, 24, grRow);
+                    fillColor(rgb(k.bg, 0.85f));
+                    fill();
+                }
+                if (r.grDeepest[s] < -0.05f) label(number(r.grDeepest[s], 1), x0 + w - 3, top + grRow * 0.5f, 7, rgb(k.text, 0.85f), ALIGN_RIGHT | ALIGN_MIDDLE);
+            }
         }
 
         // The loudness: marks every 12 LU, the target, short-term as a line over momentary as a field.
@@ -1280,6 +1333,70 @@ private:
                 label(clock(t, false), x, axisY, 7, rgb(k.dim), ALIGN_CENTER | ALIGN_MIDDLE);
             }
         }
+        // Under the mouse: what the history holds for that moment, or, on the names of the rows, what each stage did in all.
+        if (!help_.on && !presetBar_.isOpen() && !skin_.isOpen() && !a.empty() && kWaveBox.contains(hoverX_, hoverY_)) {
+            const auto box = [&](float bx, float by, float bw, float bh) {
+                beginPath();
+                rect(bx, by, bw, bh);
+                fillColor(rgb(k.popup, 0.96f));
+                fill();
+                beginPath();
+                rect(bx + 0.5f, by + 0.5f, bw - 1, bh - 1);
+                strokeColor(rgb(k.popupEdge));
+                strokeWidth(1);
+                stroke();
+            };
+            const float rowsBottom = grTop + kReductions * (grRow + grGap);
+            if (reduced && hoverX_ < x0 && hoverY_ >= grTop - 2 && hoverY_ <= rowsBottom + 2) {
+                // The statistics of the four stages, as a table.
+                static const char* const kStage[kReductions] = {"LOW", "MID", "HIGH", "LIMITER"};
+                static const char* const kHead[6] = {"MAX", "AVERAGE", "AVG ACTIVE", "ACTIVE", "OVER 1 dB", "OVER 3 dB"};
+                const float bw = 452, bh = 96, bx = x0 + 6, by = kWaveBox.y + 6, col = 64, first = bx + 62;
+                box(bx, by, bw, bh);
+                label("GAIN REDUCTION", bx + 8, by + 11, 7, rgb(k.dim), ALIGN_LEFT | ALIGN_MIDDLE);
+                for (int c = 0; c < 6; ++c) label(kHead[c], first + (c + 1) * col - 6, by + 11, 7, rgb(k.dim), ALIGN_RIGHT | ALIGN_MIDDLE);
+                for (int s = 0; s < kReductions; ++s) {
+                    const ReductionStats g = reductionStats(r, s);
+                    const float y = by + 26 + s * 13;
+                    label(kStage[s], bx + 8, y, 8, rgb(s == kReductionLimiter ? k.red : k.yellow), ALIGN_LEFT | ALIGN_MIDDLE);
+                    const std::string cells[6] = {number(r.grDeepest[s], 1) + " dB", g.known ? number(g.average, 2) + " dB" : "--", g.known ? number(g.averageActive, 2) + " dB" : "--",
+                                                  g.known ? number(g.active, 1) + " %" : "--", g.known ? number(g.over1, 1) + " %" : "--", g.known ? number(g.over3, 1) + " %" : "--"};
+                    for (int c = 0; c < 6; ++c) label(cells[c], first + (c + 1) * col - 6, y, 8, rgb(k.text), ALIGN_RIGHT | ALIGN_MIDDLE);
+                }
+                label("Over the whole capture. Active: 0.1 dB or more. From one reading every 0.1 s.", bx + 8, by + bh - 10, 7, rgb(k.dim), ALIGN_LEFT | ALIGN_MIDDLE);
+            } else if (hoverX_ >= x0 && hoverX_ <= x0 + w) {
+                // One line through the outline, the gain reduction and the loudness, and what they hold there.
+                const double t = static_cast<double>(hoverX_ - x0) / w * span;
+                const float bottom = loudTop + loudH;
+                line(hoverX_, waveTop, hoverX_, bottom, rgb(k.text, 0.75f));
+                const auto level = [](float v) { return v > kSilence + 1.0 ? number(v, 1) : std::string("--"); };
+                std::vector<std::string> lines;
+                lines.push_back(clock(start + t));
+                double step = 0.0;
+                if (a.has(kHaveSeries) && r.loudCount > 0 && t < loudSpan) {
+                    const int i = std::min(r.loudCount - 1, static_cast<int>(t / r.loudStep));
+                    lines.push_back("SHORT-TERM " + level(r.loudS[i]) + "   MOMENTARY " + level(r.loudM[i]) + " LUFS");
+                    step = r.loudStep;
+                    const float y = loudY(r.loudS[i]);
+                    line(hoverX_ - 4, y, hoverX_ + 4, y, rgb(k.text));
+                }
+                if (reduced && t < r.grCount * r.grStep) {
+                    const int i = std::min(r.grCount - 1, static_cast<int>(t / r.grStep));
+                    lines.push_back("LOW " + number(r.gr[kReductionLow][i], 1) + "   MID " + number(r.gr[kReductionMid][i], 1) + "   HIGH " + number(r.gr[kReductionHigh][i], 1) + "   LIM " +
+                                    number(r.gr[kReductionLimiter][i], 1) + " dB");
+                    step = std::max(step, r.grStep);
+                }
+                if (step > 0.0) lines.push_back("Stored history: the peak of each " + number(step, step < 0.95 ? 1 : 0) + " s, not sample-accurate");
+                const float bw = 262, bh = 10 + 12.0f * static_cast<float>(lines.size());
+                const float bx = hoverX_ + 10 + bw > kWaveBox.x + kWaveBox.w - 2 ? hoverX_ - 10 - bw : hoverX_ + 10;
+                const float by = std::clamp(hoverY_ - bh * 0.5f, kWaveBox.y + 2, kWaveBox.y + kWaveBox.h - bh - 2);
+                box(bx, by, bw, bh);
+                for (size_t i = 0; i < lines.size(); ++i)
+                    label(lines[i], bx + 8, by + 11 + 12.0f * static_cast<float>(i), i + 1 == lines.size() && step > 0.0 ? 7 : 8, rgb(i == 0 ? k.accent : (i + 1 == lines.size() && step > 0.0 ? k.dim : k.text)),
+                          ALIGN_LEFT | ALIGN_MIDDLE);
+            }
+        }
+
         // What the lines are.
         const float keyY = kWavePanel.y + 15;
         float kx = kWavePanel.x + kWavePanel.w - 14;
@@ -1290,6 +1407,10 @@ private:
             kx -= 26;
         };
         if (reference() != nullptr) legend("REFERENCE", rgb(k.yellow));
+        if (reduced) {
+            legend("LIMITER", rgb(k.red));
+            legend("MASTER'S BANDS", rgb(k.yellow));
+        }
         legend("TARGET", rgb(k.green));
         legend("MOMENTARY", rgb(k.accent, 0.45f));
         legend("SHORT-TERM", rgb(k.accent));
@@ -1598,6 +1719,7 @@ private:
     const char* applyNotice_ = "";
 
     int drag_ = -1, lastClick_ = -1;
+    float hoverX_ = -1.0f, hoverY_ = -1.0f; // where the mouse is, in the design's coordinates
     uint lastClickTime_ = 0;
     float dragY_ = 0.0f, dragNorm_ = 0.0f;
 

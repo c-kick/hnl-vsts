@@ -29,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "../../../common/Link.hpp"
 #include "../../../common/UserPresets.hpp"
 #include "../../../common/dsp/Safety.hpp"
 #include "../../hnl-sampler/dsp/AudioFile.hpp"
@@ -69,6 +70,8 @@ public:
         window_.store(window < 0 || window >= kRmsWindows ? 2 : window, std::memory_order_relaxed);
         sine_.store(sine, std::memory_order_relaxed);
     }
+    /** Which HNL Master's gain reduction is kept, by its id on the link; 0 for the first one there is. */
+    void setMaster(uint64_t id) { master_.store(id, std::memory_order_relaxed); }
     int mode() const { return mode_.load(std::memory_order_relaxed); }
     View view() const { return {window_.load(std::memory_order_relaxed), sine_.load(std::memory_order_relaxed)}; }
 
@@ -78,6 +81,7 @@ public:
     void prepare(double sampleRate) {
         if (capturing_) end(kSwitched, kPartial);
         deliver(true);
+        tap_.open();
         meter_.prepare(sampleRate);
         publishEvery_ = std::max<uint32_t>(1, static_cast<uint32_t>(meter_.sampleRate() / 20.0));
         jump_ = std::max<uint64_t>(2048, static_cast<uint64_t>(meter_.sampleRate() / 20.0));
@@ -153,6 +157,13 @@ public:
         expected_ = frame + n;
 
         if (capturing_) {
+            // HNL Master's gain reduction, when one is in the song and the host runs it (common/Link.hpp).
+            float gr[kReductions];
+            uint64_t masterFrames = 0;
+            if (tap_.read(hnl::link::kMaster, master_.load(std::memory_order_relaxed), hnl::link::kMasterGrLow, kReductions, gr, masterFrames)) {
+                if (masterFrames != masterFrames_) meter_.setReduction(gr);
+                masterFrames_ = masterFrames;
+            }
             meter_.process(l, r, n);
             sincePublish_ += n;
         }
@@ -363,6 +374,8 @@ private:
     }
 
     Meter meter_;
+    hnl::link::Tap tap_;
+    uint64_t masterFrames_ = 0; // what the Master had processed when it was last read
     Capture cap_, endedCap_;
     std::unique_ptr<Result> ended_;
     bool capturing_ = false, armed_ = true, pendingEnd_ = false, publishNow_ = false;
@@ -376,6 +389,7 @@ private:
     std::unique_ptr<Shared> shared_;
     std::atomic<int> mode_{kTrackMode}, window_{2};
     std::atomic<bool> automatic_{true}, sine_{true};
+    std::atomic<uint64_t> master_{0};
     std::atomic<bool> start_{false}, stop_{false}, reset_{false};
 
     // ------------------------------------- the other threads, under mutex_

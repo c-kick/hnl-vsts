@@ -499,6 +499,85 @@ static void references(const fs::path& dir) {
     check(second.count() == 2 && second.name(1) == name, "another window sees the same references", "");
 }
 
+/** HNL Master in the song (common/Link.hpp): what its compressor and limiter take off is kept over time, beside the loudness. */
+static void reduction() {
+    using namespace hnl::link;
+    {
+        Host h;
+        h.run(0.0, 5.0, true);
+        h.run(5.0, 0.1, false);
+        check(!h.track().r.hasReduction() && h.track().r.grCount > 0, "without HNL Master in the song no gain reduction is kept");
+    }
+    Publisher master(kMaster, 10u << 8);
+    Host h;
+    // The Master runs before the analyzer in every block; from second 2 to 3 its limiter works hard, its low band a little.
+    const size_t blocks = static_cast<size_t>(6.0 * kFs / h.block);
+    for (size_t b = 0; b < blocks; ++b) {
+        const double t = static_cast<double>(b * h.block) / kFs;
+        const bool loud = t >= 2.0 && t < 3.0;
+        master.set(kMasterGrLow, loud ? -1.5f : 0.0f);
+        master.set(kMasterGrMid, 0.0f);
+        master.set(kMasterGrHigh, 0.0f);
+        master.set(kMasterGrLimiter, loud ? -4.25f : -0.5f);
+        master.advance(h.block);
+        h.engine.process(songL.data() + b * h.block, songR.data() + b * h.block, h.block, true, b * h.block, true);
+    }
+    {
+        const Result& r = h.track().r;
+        check(r.hasReduction() && r.grCount == r.loudCount && std::fabs(r.grStep - r.loudStep) < 1e-12, "with HNL Master in the song its gain reduction is kept, at the grain of the loudness", "%d of %.2f s", r.grCount, r.grStep);
+        const auto at = [&](int stage, double t) { return r.gr[stage][std::min(r.grCount - 1, static_cast<int>(t / r.grStep))]; };
+        check(std::fabs(at(kReductionLimiter, 2.5) + 4.25f) < 1e-4 && std::fabs(at(kReductionLimiter, 1.0) + 0.5f) < 1e-4 && std::fabs(at(kReductionLimiter, 4.5) + 0.5f) < 1e-4,
+              "the limiter's reduction at each moment", "%.2f %.2f %.2f", at(kReductionLimiter, 1.0), at(kReductionLimiter, 2.5), at(kReductionLimiter, 4.5));
+        check(std::fabs(at(kReductionLow, 2.5) + 1.5f) < 1e-4 && at(kReductionLow, 1.0) == 0.0f && at(kReductionMid, 2.5) == 0.0f, "and that of each band of the compressor");
+        check(std::fabs(r.grDeepest[kReductionLimiter] + 4.25f) < 1e-4 && std::fabs(r.grDeepest[kReductionLow] + 1.5f) < 1e-4 && r.grDeepest[kReductionHigh] == 0.0f, "the most each stage took off");
+        const double when = deepestReductionAt(r, kReductionLimiter);
+        check(when >= 2.0 && when < 3.0 && deepestReductionAt(r, kReductionMid) < 0.0, "where the limiter worked hardest is found, and a band that never worked has no such moment", "%.2f s", when);
+    }
+    {
+        // Six seconds: the limiter at 4.25 dB for one of them and at 0.5 dB for the rest, the low band at 1.5 dB for that one second.
+        const Result& r = h.track().r;
+        const ReductionStats lim = reductionStats(r, kReductionLimiter), low = reductionStats(r, kReductionLow), mid = reductionStats(r, kReductionMid);
+        const double share = 100.0 / 6.0;
+        check(lim.known && std::fabs(lim.maximum + 4.25) < 1e-4 && std::fabs(lim.average + (4.25 + 5 * 0.5) / 6.0) < 0.08 && std::fabs(lim.averageActive - lim.average) < 1e-9 && lim.active > 99.9,
+              "the limiter: its maximum, and its average over the capture, which is its average while active when it never rests", "%.2f, %.2f, %.1f %%", lim.maximum, lim.average, lim.active);
+        check(std::fabs(lim.over1 - share) < 2.0 && std::fabs(lim.over3 - share) < 2.0, "it was over 1 dB and over 3 dB for a sixth of the time", "%.1f %% and %.1f %%", lim.over1, lim.over3);
+        check(std::fabs(low.active - share) < 2.0 && std::fabs(low.averageActive + 1.5) < 1e-4 && std::fabs(low.average + 1.5 / 6.0) < 0.03 && std::fabs(low.over1 - share) < 2.0 && low.over3 == 0.0,
+              "the low band: active a sixth of the time, 1.5 dB while it was, a sixth of that over the whole capture", "%.1f %%, %.2f, %.2f", low.active, low.averageActive, low.average);
+        check(mid.known && mid.active == 0.0 && mid.average == 0.0 && mid.averageActive == 0.0 && mid.maximum == 0.0, "a band that never worked reads nothing, not a division by zero");
+    }
+    // A Master the host does not run any more: what its meters still say is not what happens to the sound.
+    master.set(kMasterGrLimiter, -9.0f);
+    for (size_t b = blocks; b < blocks + static_cast<size_t>(2.0 * kFs / h.block); ++b)
+        h.engine.process(songL.data() + b * h.block, songR.data() + b * h.block, h.block, true, b * h.block, true);
+    check(h.track().r.grDeepest[kReductionLimiter] > -5.0f, "a Master that stands still adds nothing", "%.2f", h.track().r.grDeepest[kReductionLimiter]);
+    h.run(0.0, 0.1, false);
+    // What the song stores, and a report.
+    Analysis kept = h.track(), back;
+    check(kept.capture.status == kComplete && kept.r.hasReduction() && fromJson(toJson(kept, View()), back) && back.r.hasReduction() && back.r.grCount == kept.r.grCount &&
+              std::fabs(back.r.gr[kReductionLimiter][kept.r.grCount / 3] - kept.r.gr[kReductionLimiter][kept.r.grCount / 3]) < 0.006f &&
+              std::fabs(back.r.grDeepest[kReductionLimiter] + 4.25f) < 0.006f,
+          "the gain reduction is stored with the song and read back");
+    ReportInput in;
+    in.track = &kept;
+    const std::string text = textReport(in);
+    check(text.find("Gain reduction of HNL Master") != std::string::npos && text.find("Limiter: maximum (at 0:0") != std::string::npos && text.find("-4.25") != std::string::npos,
+          "a report says how much each stage took off at most, and when");
+    check(text.find("Limiter: average over the capture") != std::string::npos && text.find("Low band: average while active") != std::string::npos && text.find("Low band: time active") != std::string::npos &&
+              text.find("Limiter: time over 1 dB") != std::string::npos && text.find("Limiter: time over 3 dB") != std::string::npos && text.find("active: 0.1 dB or more") != std::string::npos,
+          "and its averages, how long it was active and how long over 1 and 3 dB, with the level that counts as active");
+    {
+        const ReductionStats was = reductionStats(kept.r, kReductionLow), is = reductionStats(back.r, kReductionLow);
+        check(is.known && std::fabs(is.active - was.active) < 1e-9 && std::fabs(is.averageActive - was.averageActive) < 1e-4 && std::fabs(is.over1 - was.over1) < 1e-9, "the statistics are stored with the song too");
+    }
+    json::Value root;
+    check(json::Parser::parse(toJson(kept, View()), root) && root.get("summary") != nullptr && root.get("summary")->get("gain_reduction") != nullptr &&
+              root.get("summary")->get("gain_reduction")->get("limiter") != nullptr && std::fabs(root.get("summary")->get("gain_reduction")->get("limiter")->num("maximum_db", 0) + 4.25) < 0.006,
+          "and they are in the JSON a person or a script reads");
+    Analysis plain = demo::measured("plain", 1.0, 5.0);
+    in.track = &plain;
+    check(textReport(in).find("Gain reduction") == std::string::npos && toJson(plain, View()).find("reduction") == std::string::npos, "a track without HNL Master has none of this in its report or its file");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::printf("FAIL  no folder to work in\n");
@@ -517,6 +596,7 @@ int main(int argc, char** argv) {
     interruptions();
     live();
     state();
+    reduction();
     files(dir);
     references(dir);
     fs::remove_all(dir);

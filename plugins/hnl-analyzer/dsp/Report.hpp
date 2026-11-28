@@ -446,6 +446,23 @@ inline double within(double v, double lo, double hi) { return v == v ? std::clam
 
 } // namespace detail
 
+/** The stages of HNL Master whose gain reduction is kept: as a report names them, and as the JSON does. */
+constexpr const char* kReductionNames[kReductions] = {"Low band", "Mid band", "High band", "Limiter"};
+constexpr const char* kReductionKeys[kReductions] = {"low", "mid", "high", "limiter"};
+
+/** Where in the song the kept sound begins, in seconds: where the transport stood, when the host said so. */
+inline double startSeconds(const Analysis& a) {
+    return a.capture.mode == kTrackMode && a.capture.positionKnown && a.r.sampleRate > 0.0 ? static_cast<double>(a.capture.startFrame) / a.r.sampleRate : 0.0;
+}
+/** The moment a stage of HNL Master reduced most, in seconds from the start of what was measured; below zero when it never did. */
+inline double deepestReductionAt(const Result& r, int stage) {
+    int at = -1;
+    float deepest = -0.05f; // less than this is no reduction worth a moment
+    for (int i = 0; i < r.grCount; ++i)
+        if (r.gr[stage][i] < deepest) { deepest = r.gr[stage][i]; at = i; }
+    return at < 0 ? -1.0 : (at + 0.5) * r.grStep;
+}
+
 /** The figures a person reads, as members of a JSON object (without its braces). */
 inline std::string summaryJson(const Analysis& a, const View& view) {
     using detail::db;
@@ -459,6 +476,21 @@ inline std::string summaryJson(const Analysis& a, const View& view) {
     s += ",\"true_peak_dbtp\":" + db(truePeakDb(r));
     s += ",\"true_peak_left_dbtp\":" + db(truePeakDb(r, 0)) + ",\"true_peak_right_dbtp\":" + db(truePeakDb(r, right));
     s += ",\"plr_db\":" + json::number(plr(r), "%.2f");
+    if (r.hasReduction()) {
+        s += ",\"gain_reduction\":{\"active_from_db\":" + json::number(kReductionActive, "%.2f") + ",\"reading_seconds\":0.1";
+        for (int i = 0; i < kReductions; ++i) {
+            const ReductionStats g = reductionStats(r, i);
+            const double at = deepestReductionAt(r, i);
+            s += std::string(",\"") + kReductionKeys[i] + "\":{\"maximum_db\":" + json::number(r.grDeepest[i], "%.2f");
+            if (at >= 0.0) s += ",\"maximum_at_seconds\":" + json::number(startSeconds(a) + at, "%.1f");
+            if (g.known)
+                s += ",\"average_db\":" + json::number(g.average, "%.2f") + ",\"average_while_active_db\":" + json::number(g.averageActive, "%.2f") +
+                     ",\"active_percent\":" + json::number(g.active, "%.1f") + ",\"over_1_db_percent\":" + json::number(g.over1, "%.1f") +
+                     ",\"over_3_db_percent\":" + json::number(g.over3, "%.1f");
+            s += "}";
+        }
+        s += "}";
+    }
     s += ",\"sample_peak_db\":" + db(samplePeakDb(r));
     s += ",\"sample_peak_left_db\":" + db(samplePeakDb(r, 0)) + ",\"sample_peak_right_db\":" + db(samplePeakDb(r, right));
     s += std::string(",\"rms_reference\":\"") + (view.sine ? "sine" : "square") + "\"";
@@ -525,6 +557,15 @@ inline std::string toJson(const Analysis& a, const View& view, const std::string
     }
     s += ",\n\"loud_step\":" + json::number(r.loudStep, "%.6g");
     s += ",\n\"loud_momentary\":" + list(r.loudM, r.loudCount, "%.2f") + ",\n\"loud_short_term\":" + list(r.loudS, r.loudCount, "%.2f");
+    if (r.hasReduction()) { // only of a capture with an HNL Master in the song
+        s += ",\n\"reduction_step\":" + json::number(r.grStep, "%.6g") + ",\"reduction_heard\":" + json::number(static_cast<double>(r.grHeard), "%.0f");
+        s += ",\"reduction_deepest\":" + list(r.grDeepest, kReductions, "%.2f");
+        s += ",\"reduction_readings\":" + json::number(static_cast<double>(r.grReadings), "%.0f");
+        s += ",\"reduction_sum\":" + list(r.grSum, kReductions, "%.6f") + ",\"reduction_active_sum\":" + list(r.grActiveSum, kReductions, "%.6f");
+        s += ",\"reduction_active\":" + list(r.grActive, kReductions, "%.0f") + ",\"reduction_over_1\":" + list(r.grOver1, kReductions, "%.0f") +
+             ",\"reduction_over_3\":" + list(r.grOver3, kReductions, "%.0f");
+        for (int i = 0; i < kReductions; ++i) s += std::string(",\n\"reduction_") + kReductionKeys[i] + "\":" + list(r.gr[i], r.grCount, "%.2f");
+    }
     return s + "}}\n";
 }
 
@@ -667,6 +708,19 @@ inline bool fromJson(const std::string& text, Analysis& out) {
     r.loudStep = within(data->num("loud_step", 0.0), 0.0, 1e6);
     r.loudCount = std::min(detail::readSeries(data->get("loud_momentary"), r.loudM, kSeries, kSilence, 20.0),
                            detail::readSeries(data->get("loud_short_term"), r.loudS, kSeries, kSilence, 20.0));
+    r.grStep = within(data->num("reduction_step", 0.0), 0.0, 1e6);
+    r.grHeard = static_cast<uint32_t>(within(data->num("reduction_heard", 0.0), 0.0, 4e9));
+    detail::readSeries(data->get("reduction_deepest"), r.grDeepest, kReductions, -100.0, 0.0);
+    r.grReadings = static_cast<uint32_t>(within(data->num("reduction_readings", 0.0), 0.0, 4e9));
+    detail::readSeries(data->get("reduction_sum"), r.grSum, kReductions, -100.0 * r.grReadings, 0.0);
+    detail::readSeries(data->get("reduction_active_sum"), r.grActiveSum, kReductions, -100.0 * r.grReadings, 0.0);
+    detail::readSeries(data->get("reduction_active"), r.grActive, kReductions, 0.0, static_cast<double>(r.grReadings));
+    detail::readSeries(data->get("reduction_over_1"), r.grOver1, kReductions, 0.0, static_cast<double>(r.grReadings));
+    detail::readSeries(data->get("reduction_over_3"), r.grOver3, kReductions, 0.0, static_cast<double>(r.grReadings));
+    r.grCount = r.grHeard ? kSeries : 0;
+    for (int i = 0; i < kReductions && r.grCount > 0; ++i)
+        r.grCount = std::min(r.grCount, detail::readSeries(data->get((std::string("reduction_") + kReductionKeys[i]).c_str()), r.gr[i], kSeries, -100.0, 0.0));
+    if (r.grCount == 0) r.grHeard = 0;
     if (r.frames == 0) a.capture.status = kEmpty;
     out = a;
     return true;
@@ -734,6 +788,29 @@ inline std::vector<std::pair<std::string, std::vector<Line>>> sections(const Rep
         {"Mid RMS", levelText(midDb(r, v.sine)), "", "dB"},
         {"Side RMS", levelText(sideDb(r, v.sine)), "", "dB"},
     }});
+    if (r.hasReduction()) { // an HNL Master was in the song: what each of its stages took off
+        std::vector<Line> lines;
+        for (int i = 0; i < kReductions; ++i) {
+            const std::string stage = kReductionNames[i];
+            const double at = deepestReductionAt(r, i);
+            std::string name = stage + ": maximum";
+            if (at >= 0.0) {
+                const long t = std::lround(startSeconds(a) + at);
+                char when[32];
+                std::snprintf(when, sizeof(when), " (at %ld:%02ld)", t / 60, t % 60);
+                name += when;
+            }
+            lines.push_back({name, fixed(r.grDeepest[i], 2), "", "dB"});
+            const ReductionStats g = reductionStats(r, i);
+            if (!g.known) continue;
+            lines.push_back({stage + ": average over the capture", fixed(g.average, 2), "", "dB"});
+            lines.push_back({stage + ": average while active", fixed(g.averageActive, 2), "", "dB"});
+            lines.push_back({stage + ": time active", fixed(g.active, 1), "", "%"});
+            lines.push_back({stage + ": time over 1 dB", fixed(g.over1, 1), "", "%"});
+            lines.push_back({stage + ": time over 3 dB", fixed(g.over3, 1), "", "%"});
+        }
+        out.push_back({"Gain reduction of HNL Master (active: 0.1 dB or more; one reading every 0.1 s)", lines});
+    }
     return out;
 }
 

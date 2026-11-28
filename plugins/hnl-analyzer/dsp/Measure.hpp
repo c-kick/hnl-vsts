@@ -44,6 +44,10 @@ constexpr int kHistBins = 192;         // half a decibel each
 constexpr double kHistFloorDb = -96.0; // the level of the first one: RMS as a plain number, in dB
 constexpr int kSpecBands = 30;         // third octaves from 20 Hz to 20 kHz
 constexpr int kSeries = 2048;          // points of the outline and of the loudness over time
+/** Whose gain reduction is kept: HNL Master's, in the order it gives them (common/Link.hpp). */
+enum Reduction { kReductionLow, kReductionMid, kReductionHigh, kReductionLimiter, kReductions };
+/** Gain reduction under this many dB is not counted as a stage being at work: a meter that has not quite come back to rest. */
+constexpr float kReductionActive = 0.1f;
 constexpr double kSilence = -100.0;    // what a loudness reads when there is nothing to measure
 
 /** Lower edge of a band of the spectrum in Hz; specEdge(kSpecBands) is the upper edge of the last. */
@@ -95,6 +99,20 @@ struct Result {
     int loudCount = 0;
     double loudStep = 0.0;
     float loudM[kSeries] = {}, loudS[kSeries] = {};
+    // The gain reduction of HNL Master over time, when one was in the song: its deepest in every grStep
+    // seconds, in dB (0 or below), for the three bands of its compressor and for its limiter (kReduction*).
+    int grCount = 0;
+    double grStep = 0.0;
+    float gr[kReductions][kSeries] = {};
+    float grDeepest[kReductions] = {}; // over the whole capture
+    uint32_t grHeard = 0;              // tenths of a second in which a Master was heard; 0: there was none
+    // For the statistics: the readings counted, one every tenth of a second (the deepest in it), and for each stage
+    // their sum, how many were active (kReductionActive or more), the sum of those, and how many were over 1 and over 3 dB.
+    uint32_t grReadings = 0;
+    double grSum[kReductions] = {}, grActiveSum[kReductions] = {};
+    uint32_t grActive[kReductions] = {}, grOver1[kReductions] = {}, grOver3[kReductions] = {};
+
+    bool hasReduction() const { return grHeard > 0 && grCount > 0; }
 
     double seconds() const { return sampleRate > 0.0 ? static_cast<double>(frames) / sampleRate : 0.0; }
     bool empty() const { return frames == 0; }
@@ -171,6 +189,29 @@ inline int histBin(double ms) {
     const double db = powerDb(ms);
     const int bin = static_cast<int>(std::floor((db - kHistFloorDb) * 2.0));
     return bin < 0 ? 0 : (bin >= kHistBins ? kHistBins - 1 : bin);
+}
+
+/**
+ * What a stage of HNL Master did over a whole capture, from one reading every tenth of a second (the deepest
+ * its meter showed in it). Levels in dB, 0 or below; shares in percent of the capture's time.
+ */
+struct ReductionStats {
+    bool known = false; // false for a capture without these counts
+    double maximum = 0.0, average = 0.0, averageActive = 0.0;
+    double active = 0.0, over1 = 0.0, over3 = 0.0;
+};
+inline ReductionStats reductionStats(const Result& r, int stage) {
+    ReductionStats s;
+    if (!r.hasReduction() || r.grReadings == 0 || stage < 0 || stage >= kReductions) return s;
+    const double n = static_cast<double>(r.grReadings);
+    s.known = true;
+    s.maximum = r.grDeepest[stage];
+    s.average = r.grSum[stage] / n;
+    s.averageActive = r.grActive[stage] ? r.grActiveSum[stage] / r.grActive[stage] : 0.0;
+    s.active = 100.0 * r.grActive[stage] / n;
+    s.over1 = 100.0 * r.grOver1[stage] / n;
+    s.over3 = 100.0 * r.grOver3[stage] / n;
+    return s;
 }
 
 // ----------------------------------------------------------------- parts
@@ -460,6 +501,15 @@ public:
         // Rolling, the outline is as coarse as the loudness (100 ms), so that both show the same last minutes.
         wave_.reset(rolling, rolling ? Loudness::kTicksPerBlock : 1);
         loud_.reset(rolling);
+        gr_.reset(rolling);
+        for (int i = 0; i < kReductions; ++i) grNow_[i] = grDeepest_[i] = 0.0f;
+        grHeard_ = 0;
+        grHeardNow_ = false;
+        grReadings_ = 0;
+        for (int i = 0; i < kReductions; ++i) {
+            grSum_[i] = grActiveSum_[i] = 0.0;
+            grActive_[i] = grOver1_[i] = grOver3_[i] = 0;
+        }
         for (auto& c : ch_) c = ChannelStats();
         for (auto& w : rms_) w = RmsWindowStats();
         for (auto& c : clip_) c = Clip();
@@ -517,6 +567,20 @@ public:
     }
 
     /**
+     * What HNL Master's meters read at this moment (dB, 0 or below), before the block they belong to
+     * is processed; null when there is no Master. The deepest of each stretch of the loudness history is kept.
+     */
+    void setReduction(const float* gr) {
+        if (gr == nullptr) return;
+        grHeardNow_ = true;
+        for (int i = 0; i < kReductions; ++i) {
+            const float v = gr[i] <= 0.0f && gr[i] >= -100.0f ? gr[i] : 0.0f; // also when it is not a number
+            grNow_[i] = std::min(grNow_[i], v);
+            grDeepest_[i] = std::min(grDeepest_[i], v);
+        }
+    }
+
+    /**
      * The end of the sound: the true peak looks 16 samples ahead, so the last ones are only
      * judged once silence has followed them. Nothing else changes; process() may go on after it.
      */
@@ -554,6 +618,21 @@ public:
         r.loudStep = loud_.stride() * 0.1;
         loud_.copy(0, r.loudM);
         loud_.copy(1, r.loudS);
+        r.grCount = gr_.count();
+        r.grStep = gr_.stride() * 0.1;
+        for (int i = 0; i < kReductions; ++i) {
+            gr_.copy(i, r.gr[i]);
+            r.grDeepest[i] = grDeepest_[i];
+        }
+        r.grHeard = grHeard_;
+        r.grReadings = grReadings_;
+        for (int i = 0; i < kReductions; ++i) {
+            r.grSum[i] = grSum_[i];
+            r.grActiveSum[i] = grActiveSum_[i];
+            r.grActive[i] = grActive_[i];
+            r.grOver1[i] = grOver1_[i];
+            r.grOver3[i] = grOver3_[i];
+        }
     }
 
 private:
@@ -611,6 +690,20 @@ private:
             static const bool kLoudHigher[2] = {true, true};
             const float loud[2] = {static_cast<float>(loudness_.momentary), static_cast<float>(loudness_.shortTerm)};
             loud_.push(loud, kLoudHigher);
+            // The gain reduction goes by the same clock, so that both rows show the same moments.
+            static const bool kGrHigher[kReductions] = {false, false, false, false};
+            gr_.push(grNow_, kGrHigher);
+            if (grHeardNow_) ++grHeard_;
+            ++grReadings_;
+            for (int i = 0; i < kReductions; ++i) {
+                const float v = grNow_[i];
+                grSum_[i] += v;
+                if (v <= -kReductionActive) { ++grActive_[i]; grActiveSum_[i] += v; }
+                if (v < -1.0f) ++grOver1_[i];
+                if (v < -3.0f) ++grOver3_[i];
+            }
+            grHeardNow_ = false;
+            for (float& g : grNow_) g = 0.0f;
         }
         tickEnergy_ = tickSquares_[0] = tickSquares_[1] = 0.0;
         tickFill_ = 0;
@@ -627,6 +720,12 @@ private:
     Loudness loudness_;
     Series<4> wave_;
     Series<2> loud_;
+    Series<kReductions> gr_;
+    float grNow_[kReductions] = {}, grDeepest_[kReductions] = {};
+    uint32_t grHeard_ = 0, grReadings_ = 0;
+    double grSum_[kReductions] = {}, grActiveSum_[kReductions] = {};
+    uint32_t grActive_[kReductions] = {}, grOver1_[kReductions] = {}, grOver3_[kReductions] = {};
+    bool grHeardNow_ = false;
     ChannelStats ch_[2];
     RmsWindowStats rms_[kRmsWindows];
     Clip clip_[2];

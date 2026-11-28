@@ -534,5 +534,50 @@ private:
     int64_t lastTry_ = 0;
 };
 
+/**
+ * Reads the figures of one other instance from an audio thread: no memory is asked for, nothing
+ * waits. open() is for another thread (it maps the block); read() only loads numbers.
+ */
+class Tap {
+public:
+    /** Maps the block when that was not done yet. Never from the audio thread. */
+    void open() {
+        if (mapping_ == nullptr) mapping_ = detail::Mapping::get();
+    }
+    /**
+     * `count` figures from `first` on, of the instance with the id `prefer` when it is there, else of
+     * the first of this kind: one in this process before one in another, as Reader::find() orders them.
+     * `frames` is how many samples that instance has processed: a count that stands still is an
+     * instance the host does not run. False when nobody is there.
+     */
+    bool read(Kind kind, uint64_t prefer, int first, int count, float* out, uint64_t& frames) const {
+        if (mapping_ == nullptr || first < 0 || count < 0 || first + count > kValues) return false;
+        const Block* block = mapping_->block();
+        const int64_t at = detail::now();
+        const uint32_t pid = detail::processId();
+        const Slot* found = nullptr;
+        uint64_t foundOwner = 0;
+        int rank = 0; // 1: of this kind, 2: and in this process, 3: the one asked for
+        for (int i = 0; i < kSlots; ++i) {
+            const Slot& s = block->slots[i];
+            const uint64_t owner = s.owner.load(std::memory_order_acquire);
+            if (owner == 0 || s.ready.load(std::memory_order_acquire) == 0 || s.kind.load(std::memory_order_relaxed) != kind || !detail::fresh(s, at)) continue;
+            const int r = prefer != 0 && owner == prefer ? 3 : (s.pid.load(std::memory_order_relaxed) == pid ? 2 : 1);
+            if (r > rank) {
+                rank = r;
+                found = &s;
+                foundOwner = owner;
+            }
+        }
+        if (found == nullptr) return false;
+        frames = found->frames.load(std::memory_order_relaxed);
+        for (int v = 0; v < count; ++v) out[v] = found->values[first + v].load(std::memory_order_relaxed);
+        return found->owner.load(std::memory_order_acquire) == foundOwner; // it left while we read: nobody
+    }
+
+private:
+    std::shared_ptr<detail::Mapping> mapping_;
+};
+
 } // namespace link
 } // namespace hnl

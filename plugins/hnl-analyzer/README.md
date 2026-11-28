@@ -81,6 +81,7 @@ A few cases worth knowing:
 | Balance, correlation, mid and side | Left against right in dB; how alike the channels are (+1 identical, 0 unrelated, -1 opposite); the RMS of half their sum and of half their difference. |
 | Spectrum | The average of the whole track in third octaves from 20 Hz to 20 kHz. |
 | Waveform and loudness history | Lowest and highest sample per channel, and the loudness, over the whole track. |
+| Gain reduction history | With HNL Master in the song: the deepest gain reduction of each band of its compressor and of its limiter, every 100 ms, over the whole track. See [Gain reduction over the track](#gain-reduction-over-the-track). |
 
 **Matching Adobe Audition's RMS figures.** WINDOW sets the window length (Audition defaults to 50 ms). **0 dB =
 FULL SCALE** sets what counts as 0 dB: SINE reads a full-scale sine wave as 0 dB, which is Audition's default,
@@ -141,8 +142,8 @@ and shows its meters live:
 | Out short-term, true peak | What Master measures at its own output: the loudness of the last three seconds and its true-peak maximum. |
 | Master to here | The short-term loudness arriving at Analyzer minus the one Master sends, while a capture runs. It reads 0.0 when nothing sits between the two. It turns yellow beyond 0.5 dB: a plugin or fader in between is changing the level, so Analyzer is not measuring what Master puts out. |
 
-These are live meters, the same ones Master's own window shows. They are not saved with the analysis and do not
-appear in the reports.
+These are live meters, the same ones Master's own window shows. Of these, only the gain reduction is kept over the
+length of the track; the rest is not saved with the analysis and does not appear in the reports.
 
 The strip also warns about two settings that make a measurement misleading: **BYPASSED** when Master's Bypass is
 on, and **MATCH ON** when its Match is on. Match turns the output down to the level of the unprocessed sound, so
@@ -274,11 +275,67 @@ than its source, so its figures are not those of the master it was made from.
 The cog in the corner lists the looks and the window sizes (75 to 200 %). Where the DAW allows it you can also
 drag the window by its edge. The size is remembered for this plugin, not per song.
 
+### Gain reduction over the track
+
+While a capture runs with HNL Master in the song, Analyzer keeps what Master's compressor and limiter take off.
+The TRACK panel then shows four rows between the waveform and the loudness history, over the same time axis:
+**LOW**, **MID** and **HIGH** for the three bands of the compressor, and **LIM** for the limiter. A row is brighter
+where more was taken off, and at its brightest from 9 dB on. The figure at the end of a row is the most that stage
+took off anywhere in the track. This shows at a glance where in the song the low band or the limiter works hardest,
+next to the loudness at that moment.
+
+#### Reading a moment
+
+![The mouse on a chorus: the time, the loudness and the gain reduction there](docs/inspect.png)
+
+Move the mouse over the TRACK panel and a line runs through the waveform, the gain reduction and the loudness
+history. A box beside it reads out that moment: the time, short-term and momentary loudness, and the gain reduction
+of all four stages. This works without HNL Master too, and then shows the time and the loudness.
+
+The values are those of the stored history, not of single samples. The history has 2048 places for the whole
+track, so one place covers 0.1 s for a track up to about 3.4 minutes, 0.2 s up to twice that, and so on. Each
+place holds the highest loudness and the deepest gain reduction of its stretch, and the box says how long that
+stretch is. With help tips switched on, the tips take the place of the readout.
+
+#### Statistics per stage
+
+![The statistics of the four stages](docs/stats.png)
+
+Rest the mouse on the names of the rows (LOW, MID, HIGH, LIM) for a table of what each stage did over the whole
+capture. The same figures are in the reports.
+
+| Figure | What it is |
+| --- | --- |
+| Max | The deepest gain reduction anywhere in the capture. |
+| Average | The mean gain reduction over the whole capture, the time it did nothing included. |
+| Avg active | The mean gain reduction over only the time it was active. |
+| Active | The share of the capture's time it was active. |
+| Over 1 dB, over 3 dB | The share of the capture's time it took off more than 1 dB and more than 3 dB. |
+
+A stage counts as active from 0.1 dB of gain reduction. Less than that is a meter that has not quite returned
+to rest. All of these are counted from one reading every 0.1 s, each the deepest the meter showed in it, and they
+do not get coarser on long tracks the way the drawn history does. In Continuous mode they cover everything since
+RESET.
+
+#### Good to know
+
+- The rows only appear for a capture that had an HNL Master. Without one the panel looks as it always did.
+- The history is saved with the song, and it works in Continuous mode too.
+- The reports get a section *Gain reduction of HNL Master* with, for each stage, the maximum and the time it
+  happened, both averages, and the three shares of time. The JSON holds these and the whole history.
+- With more than one HNL Master in the song, the one chosen in the strip is recorded. If Analyzer's window was
+  never opened, that is the first one found.
+- Each value is the deepest reading of Master's meter in 100 ms (coarser for long tracks, like the loudness
+  history). Master's meter holds a peak for about 150 ms, so short dips are not missed, but this is a meter
+  reading and not a sample-exact record.
+- Only HNL Master's gain reduction can be shown. Analyzer cannot see inside other compressors or limiters.
+
 ## Limits
 
 - No MP3, and no more than two channels.
 - A sound file can be a reference, but not the track. The track is always what the DAW plays.
-- Master's meters in the strip are live only. They are not recorded over the length of the track.
+- Of Master's meters, only the gain reduction is recorded over the length of the track. The others are live only.
+- Gain reduction is only known for HNL Master, not for other compressors or limiters.
 - Dropping files on the window works on Windows only, and not in DAWs that keep drops to themselves. + FILE...
   always works.
 - When HNL Master runs as CLAP, APPLY TO MASTER sets and saves the values, but Master's window shows the old
@@ -364,6 +421,21 @@ The parameters the DAW sees: Mode, Follow Transport, RMS Window, RMS Reference, 
 meters it can read (momentary, short-term and integrated loudness, true peak, PLR, LRA).
 
 ## Changelog
+
+### 0.4.0 (2026-11-28)
+
+- New: the gain reduction of HNL Master over the track. With HNL Master in the song, the TRACK panel shows a row
+  for each band of its compressor and for its limiter between the waveform and the loudness history, brighter
+  where more was taken off, with the deepest reduction at the end of each row. It is saved with the song and the
+  reports say how much each stage took off at most, and when. The mouse on the names of the rows shows statistics
+  per stage, also in the reports: maximum, average over the capture, average while active, and the share of time
+  it was active, over 1 dB and over 3 dB. Suggested by a user who wanted to see where the
+  low band or the limiter works hardest. Tested offline with a stand-in for HNL Master; not yet tried in a DAW.
+- New: the mouse over the TRACK panel draws a line through waveform, gain reduction and loudness and reads out
+  that moment: time, short-term and momentary loudness and the gain reduction of the four stages, as the stored
+  history holds them.
+- Fixed: a line about a failed assertion (`NanoVG.cpp`, line 1016) was written to the log each time the window
+  drew a text with nothing in it. Nothing was drawn wrongly. Reported from Reaper on Linux.
 
 ### 0.3.1 (2026-11-28)
 

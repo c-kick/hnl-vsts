@@ -537,6 +537,50 @@ int main(int argc, char** argv) {
     }
     check(shows(ui, "NO MASTER FOUND"), "HNL Master gone: the key is off again");
 
+    // The gain reduction of HNL Master over the track, between the outline and the loudness.
+    {
+        engine.setCompleted(demo::measured("Plain", 1.0, 20.0));
+        check(shows(ui, "SHORT-TERM") && !shows(ui, "LIM") && !shows(ui, "LIMITER"), "a track measured without HNL Master has no rows for gain reduction");
+        const Analysis reduced = demo::measured("Mastered", 1.0, 20.0, 1.5, 0.22, true);
+        engine.setCompleted(reduced);
+        char deepest[16];
+        std::snprintf(deepest, sizeof(deepest), "%.1f", reduced.r.grDeepest[kReductionLimiter]);
+        check(shows(ui, "LOW") && shows(ui, "MID") && shows(ui, "HIGH") && shows(ui, "LIM") && shows(ui, "LIMITER") && shows(ui, "MASTER'S BANDS"),
+              "one measured with it shows a row for each band of its compressor and for its limiter");
+        check(reduced.r.grDeepest[kReductionLimiter] < -0.5f && shows(ui, deepest), "with the most the limiter took off at the end of its row");
+        check(shows(ui, "L") && shows(ui, "R") && shows(ui, "LUFS") && shows(ui, "SHORT-TERM"), "the outline and the loudness are still there");
+
+        // The mouse over the track: one line through all three, and what the history holds at that moment.
+        const auto rest = [&](float x, float y) {
+            DISTRHO::MotionEvent at;
+            at.pos.x = x;
+            at.pos.y = y;
+            ui->onMotion(at);
+        };
+        rest(600, 600);
+        check(!showsPart(ui, "Stored history"), "nothing is read out while the mouse is elsewhere");
+        const float x0 = 62, w = 1108; // the time axis of the TRACK panel
+        rest(x0 + w * 0.5f, 300);
+        const int i = std::min(reduced.r.grCount - 1, static_cast<int>(10.0 / reduced.r.grStep)), j = std::min(reduced.r.loudCount - 1, static_cast<int>(10.0 / reduced.r.loudStep));
+        char gr[96], loud[96];
+        std::snprintf(gr, sizeof(gr), "LOW %.1f   MID %.1f   HIGH %.1f   LIM %.1f dB", reduced.r.gr[0][i], reduced.r.gr[1][i], reduced.r.gr[2][i], reduced.r.gr[3][i]);
+        std::snprintf(loud, sizeof(loud), "SHORT-TERM %.1f   MOMENTARY %.1f LUFS", reduced.r.loudS[j], reduced.r.loudM[j]);
+        check(shows(ui, "0:10.0"), "resting on the middle of a track of twenty seconds reads out 0:10");
+        check(shows(ui, loud), "with the short-term and momentary loudness of that moment");
+        check(shows(ui, gr), "and the gain reduction of all four stages");
+        check(shows(ui, "Stored history: the peak of each 0.1 s, not sample-accurate"), "and it says that these are the values of the stored history, not of single samples");
+        rest(40, 300); // on the names of the rows
+        const ReductionStats lim = reductionStats(reduced.r, kReductionLimiter);
+        char active[24], over[24];
+        std::snprintf(active, sizeof(active), "%.1f %%", lim.active);
+        std::snprintf(over, sizeof(over), "%.2f dB", lim.averageActive);
+        check(shows(ui, "AVG ACTIVE") && shows(ui, "OVER 1 dB") && shows(ui, "OVER 3 dB") && shows(ui, active) && shows(ui, over) && !showsPart(ui, "Stored history"),
+              "resting on the names of the rows shows what each stage did over the whole capture");
+        check(shows(ui, "Over the whole capture. Active: 0.1 dB or more. From one reading every 0.1 s."), "with the level from which a stage counts as active");
+        rest(600, 600);
+        check(!shows(ui, "AVG ACTIVE") && !showsPart(ui, "Stored history"), "and both go when the mouse leaves the panel");
+    }
+
     // The size of the window: from the cog's list, by dragging its edge, and kept for the next time it opens.
     {
         const Spot cog = {UI_BASE_WIDTH - 24, 26};
