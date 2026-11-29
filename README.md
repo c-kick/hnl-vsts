@@ -23,7 +23,7 @@ Next to each version you will see the stage the plugin is in:
 
 - **beta**: it passes its automated tests and has been used in Reason, but it is young. Expect rough edges.
 - **alpha**: it passes its automated tests and has seen little use beyond that. Do not build a song on one. Right
-  now HNL Analyzer is the only alpha, and it does not change the sound that passes through it.
+  now there are two: HNL Analyzer, which does not change the sound that passes through it, and HNL Synth Pad.
 
 Every plugin shows its version behind its title, so a screenshot tells which build it is.
 
@@ -125,6 +125,13 @@ Every plugin shows its version behind its title, so a screenshot tells which bui
   </tr>
   <tr>
     <td valign="top">Sampler in eight parts: WAV, AIFF, FLAC, SFZ and SoundFont sounds over keys and velocities, loops with crossfade, unison, an oscillator, a filter and saturation for every note, envelopes, LFOs, a modulation matrix with eight macros, MPE, tunings, eight stereo outputs. Comes with three demo instruments: a drum kit, strings and a pipe organ<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Sampler-win64.zip"><b>Download</b></a> · <!-- version:hnl-sampler -->v0.6.1<!-- /version --> · beta · Windows 64-bit, VST3 and CLAP</td>
+  </tr>
+  <tr>
+    <td rowspan="2" width="380"><a href="plugins/hnl-synth-pad"><img src="plugins/hnl-synth-pad/docs/preview.png" alt="HNL Synth Pad" width="360"></a></td>
+    <th align="left"><a href="plugins/hnl-synth-pad">HNL Synth Pad</a></th>
+  </tr>
+  <tr>
+    <td valign="top">Synthesizer for pads: seven detuned oscillators a note, a filter of 12 or 24 dB that wanders by itself, a string-machine chorus, reverb, and a width that goes beyond the speakers. Its first sound is fitted to a recorded pad<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Synth-Pad-win64.zip"><b>Download</b></a> · <!-- version:hnl-synth-pad -->v0.1.0<!-- /version --> · alpha · Windows 64-bit, VST3 and CLAP</td>
   </tr>
 </table>
 
@@ -326,8 +333,8 @@ Classic. `test.sh` refuses a plugin with a UI whose `tests/run.sh` does not run 
 Each plugin has its own version (`HNL_VERSION_MAJOR`, `_MINOR` and `_PATCH` in its `DistrhoPluginInfo.h`) and is
 tagged `<name>/v<version>`. The plugin reports the version to the DAW and shows it behind its title.
 
-A plugin is a beta unless its `DistrhoPluginInfo.h` sets `HNL_STAGE` to `"alpha"`, as HNL Analyzer's does at the
-moment. The stage is shown next to the version in the lists above and in the notes of the Downloads release.
+A plugin is a beta unless its `DistrhoPluginInfo.h` sets `HNL_STAGE` to `"alpha"`, as those of HNL Analyzer and
+HNL Synth Pad do at the moment. The stage is shown next to the version in the lists above and in the notes of the Downloads release.
 
 Any change a user can notice gets a new version. A bug fix raises the patch number and a new feature the minor
 number. The major number goes up for a change that breaks what exists: a song saved with the older version opens

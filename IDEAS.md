@@ -33,6 +33,11 @@ plugins that have not been started.
   between several HNL Masters kept with the song; an MP3 reader, should code of others ever be let in;
   more than two channels; a goniometer; a reference's spectrum as a difference curve; reading a marker or a
   loop from the host to capture only that stretch.
+- **HNL Synth Pad:** what its first version leaves out: a decay and a sustain level, a second layer (another
+  wave or octave, noise), Motion and the ensemble tied to the song's tempo, aftertouch, more than 16 notes, a
+  chorus with other characters, a display that shows where the filter stands, and more sounds fitted to
+  recordings, as the first one was. A recording of single notes, dry, would pin down what a played part cannot:
+  the envelope and the detuning.
 - **HNL Sampler:** what its first version leaves out: streaming long sounds from disk, recording and
   resampling, drawing and editing the sound itself, a phrase sequencer with MIDI out, envelopes with more
   stages, envelopes and filters per zone, every preset of a SoundFont, finding moved sounds again, a button
@@ -76,9 +81,9 @@ Built: HNL Analyzer, which took the place of the loudness and spectrum meter.
 
 ## Instruments
 
-Built: the digital piano and the sampler.
+Built: the digital piano, the sampler and the pad synthesizer.
 
-- **Synth or drum machine.**
+- **Drum machine.**
 
 ## Bigger steps
 
