@@ -117,7 +117,7 @@ Every plugin shows its version behind its title, so a screenshot tells which bui
     <th align="left"><a href="plugins/hnl-digital-piano">HNL Digital Piano</a></th>
   </tr>
   <tr>
-    <td valign="top">Five pianos in stereo (workstation, FM electric, 1980s stage, 1990s dance, concert grand), with doubling, reverb and an on-screen keyboard<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Digital-Piano-win64.zip"><b>Download</b></a> · <!-- version:hnl-digital-piano -->v0.11.2<!-- /version --> · beta · Windows 64-bit, VST3 and CLAP</td>
+    <td valign="top">Five pianos in stereo (workstation, FM electric, 1980s stage, 1990s dance, concert grand), with doubling, reverb and an on-screen keyboard<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Digital-Piano-win64.zip"><b>Download</b></a> · <!-- version:hnl-digital-piano -->v0.12.0<!-- /version --> · beta · Windows 64-bit, VST3 and CLAP</td>
   </tr>
   <tr>
     <td rowspan="2" width="380"><a href="plugins/hnl-sampler"><img src="plugins/hnl-sampler/docs/preview.png" alt="HNL Sampler" width="360"></a></td>
@@ -131,7 +131,7 @@ Every plugin shows its version behind its title, so a screenshot tells which bui
     <th align="left"><a href="plugins/hnl-synth-pad">HNL Synth Pad</a></th>
   </tr>
   <tr>
-    <td valign="top">Synthesizer for pads: seven detuned oscillators a note, a filter of 12 or 24 dB that wanders by itself, a string-machine chorus, reverb, and a width that goes beyond the speakers. Its first sound is fitted to a recorded pad<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Synth-Pad-win64.zip"><b>Download</b></a> · <!-- version:hnl-synth-pad -->v0.1.0<!-- /version --> · alpha · Windows 64-bit, VST3 and CLAP</td>
+    <td valign="top">Synthesizer for pads: seven detuned oscillators a note, a filter of 12 or 24 dB that wanders by itself, a string-machine chorus, reverb, and a width that goes beyond the speakers. Its first sound is fitted to a recorded pad<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Synth-Pad-win64.zip"><b>Download</b></a> · <!-- version:hnl-synth-pad -->v0.2.0<!-- /version --> · alpha · Windows 64-bit, VST3 and CLAP</td>
   </tr>
 </table>
 
