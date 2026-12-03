@@ -82,7 +82,11 @@ protected:
         // Within the parameter's range, whatever the host sends; the default when it is not a number.
         const ParamInfo& p = kParams[index];
         values_[index].store(hnl::cleanParam(value, p.min, p.max, p.def), std::memory_order_relaxed);
-        dirty_.store(true, std::memory_order_release);
+        // A wheel is moved from two sides, the window (or the DAW's automation) and MIDI: whoever moved it last has it.
+        // So these two go to the engine when they are set, and not again with every other parameter.
+        if (index == kBend) bendSet_.store(true, std::memory_order_release);
+        else if (index == kWheel) wheelSet_.store(true, std::memory_order_release);
+        else dirty_.store(true, std::memory_order_release);
     }
 
     void sampleRateChanged(double newSampleRate) override { prepare(newSampleRate); }
@@ -90,10 +94,12 @@ protected:
     void activate() override {
         pushParams();
         pad_.reset();
+        pushWheels(true);
     }
 
     void run(const float**, float** outputs, uint32_t frames, const MidiEvent* events, uint32_t eventCount) override {
         if (dirty_.exchange(false, std::memory_order_acquire)) pushParams();
+        pushWheels(false);
 
         // Render up to each event, then apply it, so notes start on their exact sample.
         uint32_t done = 0;
@@ -114,6 +120,7 @@ protected:
             std::memset(outputs[1], 0, sizeof(float) * frames);
             hnl::guardTrips().fetch_add(1u, std::memory_order_relaxed);
             pad_.reset();
+            pushWheels(true);
         }
 
         // Output peak meters fall 20 dB/s.
@@ -125,6 +132,8 @@ protected:
             held = std::max(db, std::max(held - fall, -100.0f));
         }
         meters_[kMeterVoices - kInputParamCount] = pad_.meters.voices.load(std::memory_order_relaxed);
+        meters_[kMeterBend - kInputParamCount] = static_cast<float>(100.0 * pad_.bendPosition());
+        meters_[kMeterWheel - kInputParamCount] = static_cast<float>(100.0 * pad_.wheelPosition());
     }
 
 private:
@@ -141,6 +150,13 @@ private:
         pad_.prepare(sampleRate_);
         pushParams();
         pad_.reset();
+        pushWheels(true);
+    }
+
+    /** The wheels as the parameters have them: those just set, or both after the engine started anew. */
+    void pushWheels(bool both) {
+        if (bendSet_.exchange(false, std::memory_order_acquire) || both) pad_.pitchBend(values_[kBend].load(std::memory_order_relaxed) / 100.0);
+        if (wheelSet_.exchange(false, std::memory_order_acquire) || both) pad_.modWheel(values_[kWheel].load(std::memory_order_relaxed) / 100.0);
     }
 
     void pushParams() {
@@ -172,7 +188,7 @@ private:
     hnl::Pad pad_;
     double sampleRate_ = 48000.0;
     std::atomic<float> values_[kInputParamCount];
-    std::atomic<bool> dirty_{true};
+    std::atomic<bool> dirty_{true}, bendSet_{false}, wheelSet_{false};
     float meters_[kParamCount - kInputParamCount] = {};
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PadPlugin)

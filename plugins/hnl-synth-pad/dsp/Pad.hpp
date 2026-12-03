@@ -162,6 +162,7 @@ public:
         wheel_ = wheelT_ = 0.0;
         pedal_ = false;
         bend_ = 1.0;
+        bendAt_ = 0.0;
         tail_ = 0;
         motionA_ = 0.0; motionB_ = 0.31; motionC_ = 0.62;
         untilSteer_ = 0;
@@ -236,8 +237,8 @@ public:
     }
 
     void controller(int number, int value) {
-        if (number == 1) { // the modulation wheel opens the filter
-            wheelT_ = std::clamp(value, 0, 127) / 127.0;
+        if (number == 1) {
+            modWheel(value / 127.0);
         } else if (number == 64) {
             pedal_ = value >= 64;
             if (!pedal_) for (Voice& v : voices_) v.sustained = false;
@@ -255,9 +256,17 @@ public:
 
     /** value: -1 .. +1, two semitones each way. */
     void pitchBend(double value) {
-        bend_ = std::pow(2.0, 2.0 * std::clamp(value, -1.0, 1.0) / 12.0);
+        bendAt_ = value >= -1.0 && value <= 1.0 ? value : (value > 1.0 ? 1.0 : (value < -1.0 ? -1.0 : 0.0)); // not a number: the middle
+        bend_ = std::pow(2.0, 2.0 * bendAt_ / 12.0);
         for (Voice& v : voices_) if (v.active) shape(v);
     }
+
+    /** value: 0 .. 1. The modulation wheel opens the filter, by up to two and a half octaves. */
+    void modWheel(double value) { wheelT_ = value >= 0.0 && value <= 1.0 ? value : (value > 1.0 ? 1.0 : 0.0); }
+
+    /** Where the two wheels stand, whoever moved them last: -1 .. +1 and 0 .. 1. */
+    double bendPosition() const { return bendAt_; }
+    double wheelPosition() const { return wheelT_; }
 
     int activeVoices() const {
         int n = 0;
@@ -545,7 +554,7 @@ private:
     double attackCoef_ = 1.0, openCoef_ = 1.0, releaseCoef_ = 0.0, q_ = 1.3066, filterGain_ = 1.0, square_ = 0.0, subLevel_ = 0.0, apart_ = 1.0, unisonGain_ = 0.37796;
     double cut_ = 1000.0, cutOctaves_[2] = {10.0, 10.0}, wheel_ = 0.0, wheelT_ = 0.0;
     double motionA_ = 0.0, motionB_ = 0.31, motionC_ = 0.62;
-    double bend_ = 1.0;
+    double bend_ = 1.0, bendAt_ = 0.0;
     bool pedal_ = false;
     long tail_ = 0;
     int untilSteer_ = 0;

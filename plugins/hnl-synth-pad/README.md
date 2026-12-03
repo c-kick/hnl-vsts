@@ -93,8 +93,17 @@ Ctrl-click returns a knob to its default.
 **The keyboard** in the window plays notes for trying a sound. Click a key, lower on the key for a harder hit,
 and drag to slide over the keys. Notes from the DAW do not light up on it.
 
+**The wheels** left of the keyboard are the two wheels of a synthesizer. Drag one up or down.
+
+- **Pitch** bends all notes, up to two semitones either way, and springs back when you let go.
+- **Mod** opens the filter further, by up to two and a half octaves on top of Cutoff. It stays where you leave
+  it; the mouse wheel moves it too, and a double-click or Ctrl-click puts it back down.
+
+They also move when you turn the wheels of your own keyboard. The DAW sees them as the parameters Pitch Bend
+and Mod Wheel, so both can be automated, and where they stand is saved with the song.
+
 **Presets.** The menu at the top right holds twelve presets, and *Save as...* keeps your own. Presets leave
-Volume and Tune alone.
+Volume, Tune and the two wheels alone.
 
 | Preset | What it is |
 | --- | --- |
@@ -121,6 +130,9 @@ The plugin responds to:
 - pitch bend, two semitones either way,
 - all notes off (CC 123) and all sound off (CC 120),
 - reset all controllers (CC 121), which puts pitch bend and the modulation wheel back and lifts the pedal.
+
+A wheel is moved from two sides: by MIDI, and by its parameter (the window, or the DAW's automation). Whichever
+moved it last has it.
 
 There are 16 notes at a time. When they run out, the quietest note makes way, and a note whose key was let go
 goes before one that is still held. The plugin adds no latency.
@@ -177,6 +189,14 @@ not depend on the block length the DAW uses. The voices are summed and pass `Low
 `hnl::Reverb` and the width stage, which comes last so that Width at 0 % is mono whatever else is on.
 
 ## Changelog
+
+### 0.2.0 (2026-12-03)
+
+- New: a pitch wheel and a modulation wheel in the window, left of the keyboard, which is a little narrower to
+  make room. They do what pitch bend and the modulation wheel (CC 1) already did over MIDI, and follow the
+  wheels of your own keyboard.
+- New parameters, Pitch Bend and Mod Wheel, at the end of the list, so both can be automated. The DAW can also
+  read where the two wheels stand.
 
 ### 0.1.0 (2026-11-29)
 

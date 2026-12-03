@@ -124,8 +124,18 @@ Ctrl-click returns a knob to its default.
 **The keyboard** in the window plays notes for trying a sound. Click a key, lower on the key for a harder hit,
 and drag to slide over the keys. Notes from the DAW do not light up on it.
 
+**The wheels** left of the keyboard are the two wheels of a keyboard instrument. Drag one up or down.
+
+- **Pitch** bends all notes, up to two semitones either way, and springs back when you let go.
+- **Mod** adds vibrato, as on the keyboards these voices come from: all notes waver in pitch together, five and
+  a half times a second, by up to 30 cents either way with the wheel all the way up. It stays where you leave
+  it; the mouse wheel moves it too, and a double-click or Ctrl-click puts it back down.
+
+They also move when you turn the wheels of your own keyboard. The DAW sees them as the parameters Pitch Bend
+and Mod Wheel, so both can be automated, and where they stand is saved with the song.
+
 **Presets.** The menu at the top right holds twenty-seven presets, and *Save as...* keeps your own. Presets
-leave Volume and Tune alone.
+leave Volume, Tune and the two wheels alone.
 
 **Help.** The **?** button switches help on. Rest the mouse on any control to read what it does.
 
@@ -134,10 +144,14 @@ leave Volume and Tune alone.
 The plugin responds to:
 
 - notes with velocity,
+- the modulation wheel (CC 1), which adds vibrato,
 - the sustain pedal (CC 64),
 - pitch bend, two semitones either way,
 - all notes off (CC 123) and all sound off (CC 120),
-- reset all controllers (CC 121), which puts pitch bend in the middle and lifts the pedal.
+- reset all controllers (CC 121), which puts pitch bend and the modulation wheel back and lifts the pedal.
+
+A wheel is moved from two sides: by MIDI, and by its parameter (the window, or the DAW's automation). Whichever
+moved it last has it.
 
 There are 64 voices. When they run out, the quietest note makes way. The plugin adds no latency.
 
@@ -184,11 +198,20 @@ at once, and the size is remembered for this plugin. Neither is saved with the s
 
 The waves of a voice are computed on a thread of their own, away from the audio thread.
 
-The parameters the DAW sees are the eleven controls in the table above, plus three meters it can read: the
-output peak left and right, and the number of voices sounding. New parameters are added at the end, because
+The parameters the DAW sees are the eleven controls in the table above and the two wheels, plus five meters it
+can read: the output peak left and right, the number of voices sounding, and where the two wheels stand. New parameters are added at the end, because
 DAWs store automation by position.
 
 ## Changelog
+
+### 0.12.0 (2026-12-03)
+
+- New: a pitch wheel and a modulation wheel in the window, left of the keyboard, which is a little narrower to
+  make room. They follow the wheels of your own keyboard.
+- New: the modulation wheel (CC 1) adds vibrato, on every voice. Until now the piano ignored it. A song that
+  sends CC 1 to the piano therefore sounds different from this version on.
+- New parameters, Pitch Bend and Mod Wheel, at the end of the list, so both can be automated. The DAW can also
+  read where the two wheels stand.
 
 ### 0.11.2 (2026-11-28)
 

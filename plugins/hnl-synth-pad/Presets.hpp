@@ -71,8 +71,8 @@ static const Preset kAll[] = {
 
 static const int kCount = static_cast<int>(sizeof(kAll) / sizeof(kAll[0]));
 
-/** Volume and tuning belong to the song, not to the sound: presets leave them alone. */
-inline bool inPreset(uint32_t id) { return id != kVolume && id != kTune; }
+/** Volume and tuning belong to the song, not to the sound, and the wheels to the playing: presets leave them alone. */
+inline bool inPreset(uint32_t id) { return id != kVolume && id != kTune && id != kBend && id != kWheel; }
 
 /** The value a preset gives to an input parameter. */
 inline float value(int preset, uint32_t id) { return hnl::presetValue(kAll[preset], id, kParams[id].def); }

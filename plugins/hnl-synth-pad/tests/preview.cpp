@@ -18,8 +18,9 @@ int main(int argc, char** argv) {
         ui->parameterChanged(kMeterOutL, -9.5f);
         ui->parameterChanged(kMeterOutR, -10.4f);
         ui->parameterChanged(kMeterVoices, 5.0f);
+        ui->parameterChanged(kMeterWheel, 40.0f); // the modulation wheel, partly up
         DISTRHO::MouseEvent click; // a key: E4
-        click.pos.x = 24 + 16.5 * 772.0 / 36.0;
+        click.pos.x = 86 + 16.5 * 710.0 / 36.0;
         click.pos.y = 446;
         ui->onMouse(click);
     }

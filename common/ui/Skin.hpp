@@ -433,6 +433,76 @@ template <class C> void toggle(C& c, const Skin& k, float x, float y, bool on, u
     c.stroke();
 }
 
+/**
+ * A wheel beside a keyboard, seen from above through its slot: `turn` is how far it is turned,
+ * -1 (towards the player) to +1 (away), and its mark, in `accent`, goes up and down with it.
+ * `rest` is where the mark stands when the wheel is let alone, shown as a line on each side of the slot.
+ */
+template <class C> void wheel(C& c, const Skin& k, const Box& b, float turn, float rest, uint32_t accent) {
+    const float reach = 1.05f, radius = (b.h * 0.5f - 5) / std::sin(reach); // the mark stops short of the ends of the slot
+    const float cy = b.y + b.h * 0.5f, x = b.x + 3, w = b.w - 6;
+    const auto yAt = [&](float angle) { return cy - radius * std::sin(angle); };
+    turn = turn < -1 ? -1 : (turn > 1 ? 1 : turn);
+
+    c.beginPath(); // the slot
+    c.roundedRect(b.x, b.y, b.w, b.h, 3);
+    c.fillColor(rgb(k.solid ? 0x000000 : k.well));
+    c.fill();
+    c.beginPath();
+    c.rect(x, b.y + 2, w, b.h - 4);
+    c.fillColor(rgb(k.solid ? k.keyHi : k.track));
+    c.fill();
+
+    // Ridges across the wheel, closer together where it curves away.
+    const float apart = 0.21f, first = std::fmod(turn * reach, apart);
+    c.beginPath();
+    for (float a = first - 7 * apart; a < 1.5f; a += apart) {
+        if (a < -1.5f) continue;
+        const float y = yAt(a);
+        if (y < b.y + 3 || y > b.y + b.h - 3) continue;
+        c.moveTo(x, y);
+        c.lineTo(x + w, y);
+    }
+    c.strokeColor(rgb(k.solid ? k.knobEdge : k.well, k.solid ? 0.55f : 0.6f));
+    c.strokeWidth(1);
+    c.lineCap(C::BUTT);
+    c.stroke();
+
+    if (k.solid) { // round: dark where it turns away into the slot, and a subtle sheen across the middle. Flat: the ridges alone say so
+        const float half = b.h * 0.22f;
+        c.beginPath();
+        c.rect(x, b.y + 2, w, b.h * 0.5f - 2);
+        c.fillPaint(c.linearGradient(0, b.y + 2, 0, cy, rgb(0x000000, 0.8f), rgb(0x000000, 0.0f)));
+        c.fill();
+        c.beginPath();
+        c.rect(x, cy, w, b.h * 0.5f - 2);
+        c.fillPaint(c.linearGradient(0, cy, 0, b.y + b.h - 2, rgb(0x000000, 0.0f), rgb(0x000000, 0.8f)));
+        c.fill();
+        c.beginPath();
+        c.rect(x, cy - half, w, half);
+        c.fillPaint(c.linearGradient(0, cy - half, 0, cy, rgb(0xffffff, 0.0f), rgb(0xffffff, 0.07f)));
+        c.fill();
+        c.beginPath();
+        c.rect(x, cy, w, half);
+        c.fillPaint(c.linearGradient(0, cy, 0, cy + half, rgb(0xffffff, 0.07f), rgb(0xffffff, 0.0f)));
+        c.fill();
+    }
+
+    for (int side = 0; side < 2; ++side) { // where it rests
+        const float y = yAt(rest * reach), from = side == 0 ? b.x - 4 : b.x + b.w + 1;
+        c.beginPath();
+        c.moveTo(from, y);
+        c.lineTo(from + 3, y);
+        c.strokeColor(rgb(k.dim));
+        c.strokeWidth(1);
+        c.stroke();
+    }
+    c.beginPath(); // the mark
+    c.roundedRect(x, yAt(turn * reach) - 2, w, 4, 1);
+    c.fillColor(rgb(accent));
+    c.fill();
+}
+
 /** Over a bar of a level display: solid looks cut it, along its length, into the segments of a display tube. */
 template <class C> void segments(C& c, const Skin& k, float x, float y, float w, float h) {
     if (!k.solid) return;

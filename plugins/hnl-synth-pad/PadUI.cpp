@@ -62,10 +62,15 @@ const Selector kSelectors[] = {
     {kOctave, {580, 262, 216, 26}, "OCTAVE", kOctaveNames, 5},
 };
 
-// The keyboard on screen: C2 to C7, 36 white keys.
+// The keyboard on screen: C2 to C7, 36 white keys. Left of it the two wheels, pitch and modulation.
 const int kFirstKey = 36, kLastKey = 96, kWhiteKeys = 36;
-const Rect kKeys = {24, 322, 772, 150};
-const float kWhiteW = kKeys.w / kWhiteKeys, kBlackW = 13, kBlackH = 92;
+const Rect kKeys = {86, 322, 710, 150};
+const float kWhiteW = kKeys.w / kWhiteKeys, kBlackW = 12, kBlackH = 92;
+// The wheels have about the size of real ones beside keys of this size: some 15 mm wide where a white key is 23.5 mm,
+// with a third of the length of a key showing through the slot.
+enum { kPitchWheel, kModWheel, kWheelCount };
+const Rect kWheels[kWheelCount] = {{29, 359, 14, 60}, {59, 359, 14, 60}};
+const float kWheelTravel = 60; // the mouse goes this far to bend all the way: further than the mark itself, for a finer hand
 const int kWhiteSteps[7] = {0, 2, 4, 5, 7, 9, 11};
 
 bool isBlack(int note) {
@@ -106,6 +111,9 @@ public:
         help_.add(skin_.buttonBox(), "LOOK AND SIZE", hnl::ui::SkinMenu::helpWithSizes());
         help_.add(presetBar_.nameBox(), "PRESETS", help::kPresets);
         help_.add({kKeys.x, kKeys.y, kKeys.w, kKeys.h}, "KEYBOARD", help::kKeyboard);
+        for (int i = 0; i < kWheelCount; ++i) // the wheel and its name under it
+            help_.add({kWheels[i].x - 8, kWheels[i].y - 4, kWheels[i].w + 16, kWheels[i].h + 22}, i == kPitchWheel ? "PITCH WHEEL" : "MODULATION WHEEL",
+                      i == kPitchWheel ? help::kPitchWheel : help::kModWheel);
         help_.add({kOutPanel.x, kOutPanel.y, kOutPanel.w, kOutPanel.h}, "OUTPUT", help::kOutput);
         for (const Selector& sel : kSelectors)
             help_.add({sel.box.x, sel.box.y - 20, sel.box.w, sel.box.h + 20}, kParams[sel.id].name, help::forParam(sel.id));
@@ -115,7 +123,14 @@ public:
 
 protected:
     void parameterChanged(uint32_t index, float value) override {
-        if (index >= kParamCount || values_[index] == value) return;
+        if (index >= kParamCount) return;
+        // A wheel stands where it was last put: by the DAW (its parameter) or by MIDI (the plugin reports where it is).
+        const int turned = (index == kBend || index == kMeterBend) ? kPitchWheel : ((index == kWheel || index == kMeterWheel) ? kModWheel : -1);
+        if (turned >= 0 && turned != wheelDrag_ && wheel_[turned] != value / 100.0f) {
+            wheel_[turned] = value / 100.0f;
+            repaint();
+        }
+        if (values_[index] == value) return;
         values_[index] = value;
         repaint();
     }
@@ -163,10 +178,11 @@ protected:
         drawOutput();
         for (const Selector& sel : kSelectors) drawSelector(sel);
         drawKeyboard();
+        drawWheels();
 
         presetBar_.drawMenu(*this, theme, list_.count(), preset_, list_.factoryCount(), canSavePreset(), [this](int i) { return list_.name(i); });
         skin_.drawMenu(*this, theme);
-        if (!presetBar_.isOpen() && !skin_.isOpen() && drag_ < 0 && mouseNote_ < 0) help_.drawTip(*this, theme, UI_BASE_WIDTH, UI_BASE_HEIGHT);
+        if (!presetBar_.isOpen() && !skin_.isOpen() && drag_ < 0 && wheelDrag_ < 0 && mouseNote_ < 0) help_.drawTip(*this, theme, UI_BASE_WIDTH, UI_BASE_HEIGHT);
     }
 
     // -------------------------------------------------------- interaction
@@ -179,6 +195,13 @@ protected:
         if (!ev.press) {
             if (mouseNote_ >= 0) {
                 play(-1, 0);
+                return true;
+            }
+            if (wheelDrag_ >= 0) { // the pitch wheel springs back, the other one stays
+                const int let = wheelDrag_;
+                wheelDrag_ = -1;
+                if (let == kPitchWheel) turnWheel(kPitchWheel, 0.0f);
+                editParameter(let == kPitchWheel ? kBend : kWheel, false);
                 return true;
             }
             if (drag_ < 0) return false;
@@ -215,6 +238,21 @@ protected:
         const int key = keyAt(x, y);
         if (key >= 0) {
             play(key, velocityAt(y));
+            return true;
+        }
+        const int wheel = wheelAt(x, y);
+        if (wheel >= 0) {
+            const bool again = kKnobCount + wheel == lastClick_ && ev.time - lastClickTime_ < 350;
+            lastClick_ = kKnobCount + wheel;
+            lastClickTime_ = ev.time;
+            editParameter(wheel == kPitchWheel ? kBend : kWheel, true);
+            if (wheel == kModWheel && (again || (ev.mod & kModifierControl))) { // back down
+                turnWheel(kModWheel, 0.0f);
+                editParameter(kWheel, false);
+                return true;
+            }
+            wheelDrag_ = wheel;
+            dragY_ = y;
             return true;
         }
         for (const Selector& sel : kSelectors) {
@@ -257,6 +295,12 @@ protected:
             if (key >= 0 && key != mouseNote_) play(key, velocityAt(y));
             return true;
         }
+        if (wheelDrag_ >= 0) { // with Shift the wheel goes a sixth as far
+            const float travel = (wheelDrag_ == kPitchWheel ? 1.0f : 2.0f) * kWheelTravel * ((ev.mod & kModifierShift) ? 6.0f : 1.0f);
+            turnWheel(wheelDrag_, wheel_[wheelDrag_] + (dragY_ - y) / travel);
+            dragY_ = y;
+            return true;
+        }
         if (drag_ < 0) {
             if (help_.motion(x, y)) repaint();
             return false;
@@ -285,9 +329,16 @@ protected:
     }
 
     bool onScroll(const ScrollEvent& ev) override {
-        if (presetBar_.isBusy() || drag_ >= 0) return false;
+        if (presetBar_.isBusy() || drag_ >= 0 || wheelDrag_ >= 0) return false;
         const float s = size_.zoom();
-        const int hit = knobAt(static_cast<float>(ev.pos.getX()) / s, static_cast<float>(ev.pos.getY()) / s);
+        const float x = static_cast<float>(ev.pos.getX()) / s, y = static_cast<float>(ev.pos.getY()) / s;
+        if (wheelAt(x, y) == kModWheel) { // the pitch wheel would spring back at once
+            editParameter(kWheel, true);
+            turnWheel(kModWheel, wheel_[kModWheel] + ((ev.mod & kModifierShift) ? 0.01f : 0.05f) * static_cast<float>(ev.delta.getY()));
+            editParameter(kWheel, false);
+            return true;
+        }
+        const int hit = knobAt(x, y);
         if (hit < 0) return false;
         const uint32_t id = kKnobs[hit].id;
         const float step = (ev.mod & kModifierShift) ? 0.004f : 0.02f;
@@ -423,6 +474,35 @@ private:
         }
     }
 
+    // ------------------------------------------------------------- wheels
+
+    /** The wheel under a point, or -1. */
+    static int wheelAt(float x, float y) {
+        for (int i = 0; i < kWheelCount; ++i)
+            if (Rect{kWheels[i].x - 6, kWheels[i].y - 4, kWheels[i].w + 12, kWheels[i].h + 8}.contains(x, y)) return i;
+        return -1;
+    }
+
+    /** Puts a wheel somewhere, here and in the plugin: pitch -1 .. +1, modulation 0 .. 1. */
+    void turnWheel(int which, float to) {
+        const float least = which == kPitchWheel ? -1.0f : 0.0f;
+        const uint32_t id = which == kPitchWheel ? kBend : kWheel;
+        wheel_[which] = to < least ? least : (to > 1.0f ? 1.0f : to);
+        values_[id] = 100.0f * wheel_[which];
+        setParameterValue(id, values_[id]);
+        repaint();
+    }
+
+    void drawWheels() {
+        const hnl::ui::Skin k = skin();
+        static const char* const kNames[kWheelCount] = {"PITCH", "MOD"};
+        for (int i = 0; i < kWheelCount; ++i) {
+            const bool pitch = i == kPitchWheel;
+            hnl::ui::wheel(*this, k, kWheels[i], pitch ? wheel_[i] : 2.0f * wheel_[i] - 1.0f, pitch ? 0.0f : -1.0f, k.ring); // the mark as around a knob: darker on bare metal
+            label(kNames[i], kWheels[i].x + kWheels[i].w * 0.5f, kWheels[i].y + kWheels[i].h + 12, 8, rgb(k.dim), ALIGN_CENTER | ALIGN_MIDDLE);
+        }
+    }
+
     // ------------------------------------------------------------- output
 
     static float levelPos(float db) { // -48..+6 dB -> 0..1
@@ -527,7 +607,8 @@ private:
     }
 
     float values_[kParamCount];
-    int drag_ = -1, lastClick_ = -1, mouseNote_ = -1;
+    int drag_ = -1, lastClick_ = -1, mouseNote_ = -1, wheelDrag_ = -1;
+    float wheel_[kWheelCount] = {0.0f, 0.0f}; // where the wheels stand: pitch -1 .. +1, modulation 0 .. 1
     uint lastClickTime_ = 0;
     float dragY_ = 0.0f, dragNorm_ = 0.0f;
 

@@ -128,6 +128,70 @@ static void testPitch() {
     check(std::fabs(centsOff(t.l, 48000, 0.45, noteFreq(71))) < 1.5, "pitch bend up: two semitones", "%+.2f cents off", centsOff(t.l, 48000, 0.45, noteFreq(71)));
 }
 
+/** How far the pitch of the component near f goes up and down between `from` and `to`, in cents, and how often a second. */
+static void waver(const Buf& x, double fs, double from, double to, double f, double& up, double& down, double& rate) {
+    const size_t n = static_cast<size_t>(0.02 * fs), hop = static_cast<size_t>(0.004 * fs);
+    up = down = 0.0;
+    int rises = 0;
+    double before = 0.0, last = 0.0;
+    bool have = false;
+    for (size_t a = static_cast<size_t>(from * fs); a + hop + n < static_cast<size_t>(to * fs); a += hop) {
+        double re, im;
+        bin(x, fs, a, a + n, f, re, im);
+        const double phase = std::atan2(im, re);
+        if (have) {
+            double d = phase - before;
+            while (d > kPi) d -= 2 * kPi;
+            while (d < -kPi) d += 2 * kPi;
+            const double cents = 1200.0 * std::log2((f - d / (2 * kPi * (hop / fs))) / f);
+            up = std::max(up, cents);
+            down = std::min(down, cents);
+            if (last <= 0.0 && cents > 0.0) ++rises;
+            last = cents;
+        }
+        before = phase;
+        have = true;
+    }
+    rate = rises / (to - from);
+}
+
+/** The modulation wheel: vibrato on every voice, none at all with the wheel down. */
+static void testVibrato() {
+    for (int voice : {static_cast<int>(kWorkstation), static_cast<int>(kFmElectric)}) {
+        const std::string name = voice == kFmElectric ? "FM" : "Workstation";
+        PianoParams p = plain();
+        p.voice = voice;
+        double up[3], down[3], rate[3];
+        const int wheel[3] = {0, 64, 127};
+        for (int i = 0; i < 3; ++i) {
+            Piano m;
+            m.prepare(48000);
+            m.setParams(p);
+            m.controller(1, wheel[i]);
+            Take t{{}, {}, 48000};
+            m.noteOn(69, 100);
+            run(m, t, 1.4);
+            waver(t.l, 48000, 0.3, 1.3, 440.0, up[i], down[i], rate[i]);
+        }
+        check(up[0] < 2.0 && down[0] > -2.0, name + ": wheel down, the pitch stands still", "%+.1f to %+.1f cents", down[0], up[0]);
+        check(up[2] > 25.0 && up[2] < 34.0 && down[2] < -25.0 && down[2] > -34.0, name + ": wheel up, 30 cents either way", "%+.1f to %+.1f cents", down[2], up[2]);
+        check(up[1] > 12.0 && up[1] < 18.0 && down[1] < -12.0 && down[1] > -18.0, name + ": wheel halfway, half as far", "%+.1f to %+.1f cents", down[1], up[1]);
+        check(rate[2] >= 5.0 && rate[2] <= 6.0, name + ": five or six times a second", "%.1f", rate[2]);
+    }
+
+    // Positions that are no positions.
+    Piano m;
+    m.prepare(48000);
+    m.setParams(plain());
+    m.modWheel(7.0);
+    const double high = m.wheelPosition();
+    m.modWheel(-3.0);
+    const double low = m.wheelPosition();
+    m.modWheel(std::nan(""));
+    m.pitchBend(std::nan(""));
+    check(high == 1.0 && low == 0.0 && m.wheelPosition() == 0.0 && m.bendPosition() == 0.0, "wheels far out of range stay within it", "%.1f, %.1f", high, low);
+}
+
 static void testLevels() {
     // Neighbouring keys sound alike, also where one wave hands over to the next.
     double worstStep = 0;
@@ -620,7 +684,7 @@ static void testWildSettings() {
     check(numbers && top < 8.0 && quietest > 1e-4, "settings far out of range: sound, bounded, no crash", "peaks between %.4f and %.3f", quietest, top);
 }
 
-/** "Reset all controllers" puts the pitch bend and the pedal back. */
+/** "Reset all controllers" puts the pitch bend, the modulation wheel and the pedal back. */
 static void testResetControllers() {
     Piano a, b;
     a.prepare(48000.0);
@@ -628,6 +692,7 @@ static void testResetControllers() {
     a.setParams(plain());
     b.setParams(plain());
     b.pitchBend(1.0);
+    b.controller(1, 127);
     b.controller(64, 127);
     b.controller(121, 0);
     Take ta{{}, {}, 48000.0}, tb{{}, {}, 48000.0};
@@ -637,7 +702,7 @@ static void testResetControllers() {
     run(b, tb, 0.3);
     size_t different = 0;
     for (size_t i = 0; i < ta.l.size(); ++i) different += ta.l[i] != tb.l[i] ? 1 : 0;
-    check(different == 0, "controller 121 undoes the pitch bend", "%.0f samples differ from a note played straight", static_cast<double>(different));
+    check(different == 0, "controller 121 undoes pitch bend and vibrato", "%.0f samples differ from a note played straight", static_cast<double>(different));
     b.noteOff(60);
     run(b, tb, 3.0);
     check(b.activeVoices() == 0, "and lifts the pedal", "%.0f voices still sounding", static_cast<double>(b.activeVoices()));
@@ -652,6 +717,7 @@ int main() {
     testWaves(kGrand, "Grand");
     testGrand();
     testPitch();
+    testVibrato();
     testLevels();
     testEnvelope();
     testStereo();

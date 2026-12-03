@@ -411,6 +411,7 @@ public:
         reverb_.setDecay(1.9);
         reverb_.setDamping(5500.0);
         gainCoef_ = onePoleCoef(20.0, fs_);
+        wheelCoef_ = std::exp(-1.0 / (0.03 * fs_)); // the wheel takes a moment, so that its steps are not heard
         configure();
         reset();
     }
@@ -421,6 +422,10 @@ public:
         volume_ = volumeT_; rev_ = revT_;
         pedal_ = false;
         bend_ = 1.0;
+        bendAt_ = 0.0;
+        wheel_ = wheelT_ = 0.0;
+        vibrato_ = 1.0;
+        vibratoPhase_ = 0.0;
         tail_ = 0;
     }
 
@@ -497,12 +502,15 @@ public:
     }
 
     void controller(int number, int value) {
-        if (number == 64) {
+        if (number == 1) {
+            modWheel(value / 127.0);
+        } else if (number == 64) {
             pedal_ = value >= 64;
             if (!pedal_) for (Voice& v : voices_) v.sustained = false;
         } else if (number == 121) { // reset all controllers
             pedal_ = false;
             for (Voice& v : voices_) v.sustained = false;
+            modWheel(0.0);
             pitchBend(0.0);
         } else if (number == 120) {
             for (Voice& v : voices_) v.active = false;
@@ -513,9 +521,20 @@ public:
 
     /** value: -1 .. +1, two semitones each way. */
     void pitchBend(double value) {
-        bend_ = std::pow(2.0, 2.0 * std::clamp(value, -1.0, 1.0) / 12.0);
+        bendAt_ = value >= -1.0 && value <= 1.0 ? value : (value > 1.0 ? 1.0 : (value < -1.0 ? -1.0 : 0.0)); // not a number: the middle
+        bend_ = std::pow(2.0, 2.0 * bendAt_ / 12.0);
         for (Voice& v : voices_) if (v.active) shape(v);
     }
+
+    /**
+     * value: 0 .. 1. The modulation wheel adds vibrato, as on the keyboards these voices come from:
+     * all notes waver in pitch together, kVibratoRate times a second, by up to kVibratoCents either way.
+     */
+    void modWheel(double value) { wheelT_ = value >= 0.0 && value <= 1.0 ? value : (value > 1.0 ? 1.0 : 0.0); }
+
+    /** Where the two wheels stand, whoever moved them last: -1 .. +1 and 0 .. 1. */
+    double bendPosition() const { return bendAt_; }
+    double wheelPosition() const { return wheelT_; }
 
     int activeVoices() const {
         int n = 0;
@@ -536,6 +555,7 @@ public:
             const int n = std::min(kChunk, frames - start);
             std::fill(mixL_, mixL_ + n, 0.0);
             std::fill(mixR_, mixR_ + n, 0.0);
+            waver(n);
             sounding = 0;
             for (Voice& v : voices_) {
                 if (!v.active) continue;
@@ -588,6 +608,15 @@ private:
         if (voice_ == p_.voice) return;
         if (p_.voice == kFmElectric || Bank::ready(p_.voice) != nullptr) voice_ = p_.voice;
         else Bank::request(p_.voice);
+    }
+
+    /** The vibrato for the next n samples: how much higher or lower all notes play. Exactly 1 with the wheel down. */
+    void waver(int n) {
+        vibratoPhase_ += kVibratoRate * n / fs_;
+        vibratoPhase_ -= std::floor(vibratoPhase_);
+        wheel_ = wheelT_ + std::pow(wheelCoef_, n) * (wheel_ - wheelT_);
+        if (std::fabs(wheel_ - wheelT_) < 1e-4) wheel_ = wheelT_;
+        vibrato_ = wheel_ > 0.0 ? std::pow(2.0, kVibratoCents / 1200.0 * wheel_ * std::sin(2.0 * kPi * vibratoPhase_)) : 1.0;
     }
 
     void apply() {
@@ -736,9 +765,9 @@ private:
             for (int p = 0; p < 3; ++p) {
                 double& car = v.phase[2 * p];
                 double& mod = v.phase[2 * p + 1];
-                mod += v.inc[2 * p + 1];
+                mod += v.inc[2 * p + 1] * vibrato_;
                 if (mod >= 1.0) mod -= 1.0;
-                car += v.inc[2 * p];
+                car += v.inc[2 * p] * vibrato_;
                 if (car >= 1.0) car -= 1.0;
                 out[p] = sine(car + (v.push[p] + v.pushRest[p]) * sine(mod)) * v.amp[p];
                 v.push[p] *= v.pushFade[p];
@@ -759,7 +788,7 @@ private:
     void render(Voice& v, int n) {
         const Wave& w = *v.wave;
         const int16_t* d[2] = {w.data[0].data(), w.data[1].data()};
-        const double end = w.length - 1;
+        const double end = w.length - 1, step = v.step * vibrato_;
         for (int i = 0; i < n; ++i) {
             if (v.pos >= end) { v.active = false; return; } // the note has run its course
             const int at = static_cast<int>(v.pos);
@@ -777,7 +806,7 @@ private:
             mixR_[i] += s[0] * v.mix[1][0] + s[1] * v.mix[1][1];
 
             v.env *= (v.held || v.sustained) ? v.decay : v.release;
-            v.pos += v.step;
+            v.pos += step;
         }
         if (v.env < 1e-5) v.active = false;
     }
@@ -791,10 +820,12 @@ private:
     static constexpr int kChunk = 64;
     static constexpr double kVoiceLevel = 0.16; // a hard eight-note chord stays just under full scale
     static constexpr double kFmLevel = 0.10;    // as loud as the workstation voice
+    static constexpr double kVibratoRate = 5.5, kVibratoCents = 30.0; // with the modulation wheel all the way up
 
     PianoParams p_;
     double fs_ = 48000.0, gainCoef_ = 0.0;
-    double volume_ = 1.0, volumeT_ = 1.0, rev_ = 0.0, revT_ = 0.0, bend_ = 1.0;
+    double volume_ = 1.0, volumeT_ = 1.0, rev_ = 0.0, revT_ = 0.0, bend_ = 1.0, bendAt_ = 0.0;
+    double wheel_ = 0.0, wheelT_ = 0.0, wheelCoef_ = 0.0, vibrato_ = 1.0, vibratoPhase_ = 0.0;
     bool pedal_ = false, attached_ = false;
     int voice_ = kWorkstation; // the voice new notes get: p_.voice once its waves are there
     long tail_ = 0;

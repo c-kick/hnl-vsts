@@ -164,6 +164,32 @@ int main() {
     MidiEvent stop = midi(0, 0xb0, 123, 0);
     plugin.run(nullptr, out, 512, &stop, 1);
 
+    // The wheels: moved by their parameters (the window, the DAW) or by MIDI, and whoever came last has them.
+    {
+        plugin.setParameterValue(kBend, 50.0f);
+        plugin.setParameterValue(kWheel, 80.0f);
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(plugin.getParameterValue(kMeterBend) == 50.0f && plugin.getParameterValue(kMeterWheel) == 80.0f, "wheels follow their parameters", plugin.getParameterValue(kMeterBend));
+        MidiEvent byMidi[2] = {midi(0, 0xe0, 0, 0), midi(0, 0xb0, 1, 127)}; // pitch wheel all the way down, the other all the way up
+        plugin.run(nullptr, out, 512, byMidi, 2);
+        check(plugin.getParameterValue(kMeterBend) == -100.0f && plugin.getParameterValue(kMeterWheel) == 100.0f, "and MIDI after that", plugin.getParameterValue(kMeterBend));
+        plugin.setParameterValue(kVolume, -1.0f); // another parameter does not bring the wheels' own back
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        plugin.setParameterValue(kVolume, 0.0f);
+        check(plugin.getParameterValue(kMeterBend) == -100.0f && plugin.getParameterValue(kMeterWheel) == 100.0f, "another parameter leaves them where MIDI put them", plugin.getParameterValue(kMeterBend));
+        plugin.setParameterValue(kBend, 50.0f); // the same value as before: it is set, so it counts
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(plugin.getParameterValue(kMeterBend) == 50.0f && plugin.getParameterValue(kMeterWheel) == 100.0f, "a parameter set again takes its wheel back", plugin.getParameterValue(kMeterBend));
+        plugin.deactivate();
+        plugin.activate();
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(plugin.getParameterValue(kMeterBend) == 50.0f && plugin.getParameterValue(kMeterWheel) == 80.0f, "starting anew: as the parameters have them", plugin.getParameterValue(kMeterWheel));
+        plugin.setParameterValue(kBend, 0.0f);
+        plugin.setParameterValue(kWheel, 0.0f);
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(plugin.getParameterValue(kMeterBend) == 0.0f && plugin.getParameterValue(kMeterWheel) == 0.0f, "and back to rest", plugin.getParameterValue(kMeterBend));
+    }
+
     // Every preset plays a chord, finite and under full scale.
     bool finite = true;
     peak = 0;

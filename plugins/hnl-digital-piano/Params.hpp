@@ -11,11 +11,12 @@ enum ParamId : uint32_t {
     kVolume, kTone, kVelocity, kDecay, kRelease,
     kDetune, kWidth, kReverb, kTune, kOctave,
     kVoice, // added in 0.4.0
+    kBend, kWheel, // added in 0.12.0: the two wheels beside the keys
     // New parameters go here, at the end of the inputs: hosts store automation by index.
     kInputParamCount,
 
-    // Meters (plugin -> UI/host).
-    kMeterOutL = kInputParamCount, kMeterOutR, kMeterVoices,
+    // Meters (plugin -> UI/host). The last two: where the wheels stand, moved from the window or by MIDI.
+    kMeterOutL = kInputParamCount, kMeterOutR, kMeterVoices, kMeterBend, kMeterWheel,
     kParamCount
 };
 
@@ -46,10 +47,14 @@ static const ParamInfo kParams[kParamCount] = {
     {"Tune", "tune", "cents", -100.f, 100.f, 0.f, kLinear, nullptr},
     {"Octave", "octave", "", 0.f, 4.f, 2.f, kChoice, kOctaveNames},
     {"Voice", "voice", "", 0.f, kVoiceChoices - 1.f, 0.f, kChoice, kVoiceNames},
+    {"Pitch Bend", "pitch_bend", "%", -100.f, 100.f, 0.f, kLinear, nullptr},
+    {"Mod Wheel", "mod_wheel", "%", 0.f, 100.f, 0.f, kLinear, nullptr},
 
     {"Output Peak Left", "meter_out_l", "dB", -100.f, 24.f, -100.f, kMeter, nullptr},
     {"Output Peak Right", "meter_out_r", "dB", -100.f, 24.f, -100.f, kMeter, nullptr},
     {"Voices", "meter_voices", "", 0.f, 64.f, 0.f, kMeter, nullptr},
+    {"Pitch Wheel Position", "meter_bend", "%", -100.f, 100.f, 0.f, kMeter, nullptr},
+    {"Mod Wheel Position", "meter_wheel", "%", 0.f, 100.f, 0.f, kMeter, nullptr},
 };
 
 /** Knob position 0..1 for a parameter value. */
