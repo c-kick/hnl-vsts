@@ -68,7 +68,7 @@ int main() {
         if (i < kInputParamCount) rangesOk = rangesOk && std::fabs(normToParam(i, paramToNorm(i, r.def)) - r.def) < 1e-3f * (r.max - r.min);
     }
     check(rangesOk, "parameter ranges, defaults, knob scale");
-    check(kVolume == 0 && kMacro1 == 1 && kMacro8 == 8, "0.1.0 parameter indices unchanged", kMacro8);
+    check(kVolume == 0 && kMacro1 == 1 && kMacro8 == 8 && kBend == 9 && kWheel == 10, "parameter indices unchanged since 0.1.0, the wheels after them", kWheel);
     check(kOuts == 2 * hnl::sampler::kOutputs, "one output pair for each the engine has", kOuts);
 
     bool guarded = true;
@@ -141,6 +141,33 @@ int main() {
     for (int block = 0; block < 10; ++block) plugin.run(nullptr, out, 512, nullptr, 0);
     check(peakOf(2) > 0.05f, "and back at 0 it sounds again", peakOf(2));
     plugin.run(nullptr, out, 512, &stop, 1);
+
+    // The wheels: moved by their parameters (the window, the DAW) on every channel, or by MIDI on one, and whoever came last has them.
+    {
+        const hnl::sampler::Engine::Meters& at = hnl::sampler::Sampler::of(plugin.getInstancePointer())->engine.meters;
+        plugin.setParameterValue(kBend, 50.0f);
+        plugin.setParameterValue(kWheel, 80.0f);
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(at.bend[0].load() == 0.5f && at.bend[7].load() == 0.5f && at.wheel[0].load() == 0.8f && at.wheel[15].load() == 0.8f, "wheels follow their parameters, on every channel", at.bend[7].load());
+        MidiEvent byMidi[2] = {midi(0, 0xe3, 0, 0), midi(0, 0xb3, 1, 127)}; // channel 4: pitch wheel all the way down, the other all the way up
+        plugin.run(nullptr, out, 512, byMidi, 2);
+        check(at.bend[3].load() == -1.0f && at.wheel[3].load() == 1.0f && at.bend[0].load() == 0.5f && at.wheel[0].load() == 0.8f, "and MIDI after that, on its own channel", at.bend[3].load());
+        plugin.setParameterValue(kVolume, -1.0f); // another parameter does not bring the wheels' own back
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        plugin.setParameterValue(kVolume, 0.0f);
+        check(at.bend[3].load() == -1.0f && at.wheel[3].load() == 1.0f, "another parameter leaves them where MIDI put them", at.bend[3].load());
+        plugin.setParameterValue(kBend, 50.0f); // the same value as before: it is set, so it counts
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(at.bend[3].load() == 0.5f && at.wheel[3].load() == 1.0f, "a parameter set again takes its wheel back", at.bend[3].load());
+        plugin.deactivate();
+        plugin.activate();
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(at.bend[3].load() == 0.5f && at.wheel[3].load() == 0.8f, "starting anew: as the parameters have them", at.wheel[3].load());
+        plugin.setParameterValue(kBend, 0.0f);
+        plugin.setParameterValue(kWheel, 0.0f);
+        plugin.run(nullptr, out, 512, nullptr, 0);
+        check(at.bend[3].load() == 0.0f && at.wheel[3].load() == 0.0f, "and back to rest", at.bend[3].load());
+    }
 
     for (double fs : {96000.0, 44100.0}) {
         plugin.deactivate();

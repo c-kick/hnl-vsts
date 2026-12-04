@@ -39,8 +39,9 @@ cross over into each other, with a curve that keeps their power or one that keep
 
 Everything else belongs to the part. Its settings shape all its zones in the same way.
 
-**Automation.** Your DAW sees only nine parameters: Volume and eight **macros**. The instrument itself is saved
-in the song. To automate something inside the instrument, give a macro a target in the modulation matrix.
+**Automation.** Your DAW sees only eleven parameters: Volume, eight **macros** and the two wheels. The
+instrument itself is saved in the song. To automate something inside the instrument, give a macro a target in
+the modulation matrix.
 
 **Where the sounds live.** Sounds are not stored in the song or in a saved instrument. The instrument remembers
 where each sound is on disk and reads it again when the song opens. A sound that is no longer there is shown in
@@ -122,6 +123,21 @@ the zone keeps its keys and settings. The list opens in the folder you were last
 
 Drag a knob or a number up and down. Hold Shift for fine steps. Double-click or Ctrl-click for the default.
 
+**The wheels** left of the keyboard are the two wheels of a synthesizer. Drag one up or down; Shift makes it
+finer.
+
+- **Pitch** bends the notes of every part, as far as that part's Bend range (SYNTH page, two semitones unless
+  you change it), and springs back when you let go.
+- **Mod** is the modulation wheel. By itself it changes nothing: it is the source Mod wheel of the modulation
+  matrix on the MOD page. LFO 1 via Mod wheel to Pitch, for example, is vibrato that the wheel brings in. It
+  stays where you leave it; the mouse wheel moves it too, and a double-click or Ctrl-click puts it back down.
+
+The DAW sees them as the parameters Pitch Bend and Mod Wheel, so both can be automated. Moved from the window
+or by the DAW, a wheel works on all sixteen MIDI channels at once. In a part that plays MPE the bend of the
+other channels belongs to single notes, so there the pitch wheel sets the first channel only, which all notes
+follow. The wheels of your own keyboard work on their own channel, as before, and the window shows them for
+the channel of the chosen part (the first channel when it listens to all). Whoever moved a wheel last has it.
+
 The **?** in the corner switches on help tips for every part of the window.
 
 The cog in the corner lists the looks and the window sizes (75 to 200 %). Where the DAW allows it you can also
@@ -189,6 +205,8 @@ Tried in a DAW:
 
 Not tried yet:
 
+- **The wheels (0.7).** The two wheels in the window and their parameters have run in the automated tests only.
+
 - **The fix for clicks on a scaled display.** In Cubase and Studio One on Windows, on a display set to a scale
   other than 100 %, clicks did not land on what was drawn. Version 0.6 fixes that and an automated test shows
   it, but the fix has not been seen working in those DAWs themselves.
@@ -232,10 +250,19 @@ a display the DAW scales.
 
 ### Parameters
 
-The parameters the DAW sees: Volume, the eight macros, and three meters it can read (output peak left and
+The parameters the DAW sees: Volume, the eight macros, Pitch Bend and Mod Wheel (added in 0.7.0, after the
+macros, so that automation made before it still fits), and three meters it can read (output peak left and
 right, and the number of voices).
 
 ## Changelog
+
+### 0.7.0 (2026-12-04)
+
+- New: a pitch wheel and a modulation wheel in the window, left of the keyboard, which is a little narrower to
+  make room. They do what pitch bend and the modulation wheel (CC 1) already did over MIDI, and show the wheels
+  of your own keyboard on the chosen part's channel.
+- New parameters, Pitch Bend and Mod Wheel, after the macros, so both can be automated. They work on all
+  channels at once.
 
 ### 0.6.1 (2026-11-28)
 

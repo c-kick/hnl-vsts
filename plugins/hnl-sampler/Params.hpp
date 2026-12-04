@@ -12,6 +12,7 @@
 enum ParamId : uint32_t {
     kVolume,
     kMacro1, kMacro2, kMacro3, kMacro4, kMacro5, kMacro6, kMacro7, kMacro8,
+    kBend, kWheel, // the two wheels left of the keyboard
     // New parameters go here, at the end of the inputs: hosts store automation by index.
     kInputParamCount,
 
@@ -39,6 +40,8 @@ static const ParamInfo kParams[kParamCount] = {
     {"Macro 6", "macro6", "%", 0.f, 100.f, 0.f, false},
     {"Macro 7", "macro7", "%", 0.f, 100.f, 0.f, false},
     {"Macro 8", "macro8", "%", 0.f, 100.f, 0.f, false},
+    {"Pitch Bend", "pitch_bend", "%", -100.f, 100.f, 0.f, false},
+    {"Mod Wheel", "mod_wheel", "%", 0.f, 100.f, 0.f, false},
 
     {"Output Peak Left", "meter_out_l", "dB", -100.f, 24.f, -100.f, true},
     {"Output Peak Right", "meter_out_r", "dB", -100.f, 24.f, -100.f, true},

@@ -444,6 +444,35 @@ int main(int argc, char** argv) {
     bool clean = ui->svg.find("0 of 64") != std::string::npos && ui->svg.find("-30 of 64") == std::string::npos;
     for (const char* bad : {"Mnan", "Lnan", " nan", "\"nan", "-nan", "Minf", "Linf", "\"inf", "-inf"}) clean = clean && ui->svg.find(bad) == std::string::npos;
     check(clean, "values from the host that are not numbers, or out of range, are drawn as ones that are");
+
+    // The wheels left of the keyboard: the pitch wheel springs back, the modulation wheel stays until a double click.
+    {
+        const auto last = [&](uint32_t id) { for (auto it = ui->sentParameters.rbegin(); it != ui->sentParameters.rend(); ++it) if (it->first == id) return it->second; return -999.0f; };
+        ui->sentParameters.clear();
+        now += 1000;
+        press(27, 607);
+        DISTRHO::MotionEvent move;
+        move.pos.x = 27; move.pos.y = 577; // 30 of the 60 pixels its travel is
+        ui->onMotion(move);
+        const float held = last(kBend);
+        press(27, 577, false);
+        check(std::fabs(held - 50.0f) < 0.01f && last(kBend) == 0.0f, "the pitch wheel: dragged halfway up, and back at rest when let go", held);
+        drag(63, 607, 63, 547);
+        const float left = last(kWheel);
+        check(std::fabs(left - 50.0f) < 0.01f, "the modulation wheel: dragged up, it stays there", left);
+        // The plugin says where a wheel stands on the chosen part's channel: MIDI moved it.
+        sampler.engine.controller(0, 1, 127);
+        float* none[2 * kOutputs] = {};
+        sampler.engine.process(none, 0);
+        ui->uiIdle();
+        ui->svg.clear();
+        ui->onNanoDisplay();
+        const std::string up = ui->svg;
+        twice(63, 607);
+        ui->svg.clear();
+        ui->onNanoDisplay();
+        check(last(kWheel) == 0.0f && ui->svg != up && ui->svg.find("PITCH") != std::string::npos && ui->svg.find(">MOD<") != std::string::npos, "a double click puts it back down", last(kWheel));
+    }
     delete ui;
 
     // FILES in a folder with more sounds than the page once read: all of them, in order, and no pipe among them.

@@ -750,6 +750,19 @@ static void unisonChordMono() {
     m.run(0.5);
     const double n1 = level(m.out[0], 48000, 500, 4800, 24000), n2 = level(m.out[0], 48000, 2000, 4800, 24000), n3 = level(m.out[0], 48000, 1000, 4800, 24000);
     check(n1 > 0.3 && n2 > 0.3 && n3 < 0.02, "MPE: a bend on one channel moves only that note", "%.2f %.2f %.3f", n1, n2, n3);
+
+    // The wheels of the window have no channel: with MPE the bend goes to the first channel alone, which all notes follow.
+    m.engine->bendAll(1.0);
+    m.engine->wheelAll(0.5);
+    m.run(0.1);
+    check(m.engine->meters.bend[0].load() == 1.0f && m.engine->meters.bend[1].load() == 0.0f && m.engine->meters.bend[2].load() == 0.25f && m.engine->meters.wheel[9].load() == 0.5f,
+          "MPE: the window's pitch wheel is the first channel's, its modulation wheel every channel's", "%.2f %.2f", m.engine->meters.bend[0].load(), m.engine->meters.bend[2].load());
+    m.doc->parts[0].v[kPMpe] = 0;
+    m.engine->bendAll(-3.0);
+    m.engine->wheelAll(std::nan(""));
+    m.run(0.1);
+    check(m.engine->meters.bend[0].load() == -1.0f && m.engine->meters.bend[15].load() == -1.0f && m.engine->meters.wheel[9].load() == 0.0f,
+          "without MPE both go to every channel, kept within their travel", "%.2f %.2f", m.engine->meters.bend[15].load(), m.engine->meters.wheel[9].load());
 }
 
 static void routingAndEffects() {

@@ -157,7 +157,10 @@ public:
         std::atomic<int> zone{0};        // the zone of the newest voice, and how far along its sound it is (0..1)
         std::atomic<float> position{0.0f};
         std::atomic<int> partZone[kParts]; // for each part the zone of its newest voice; 0 when it sounds none
+        std::atomic<float> bend[16], wheel[16]; // where each channel's wheels stand: pitch -1 .. +1, modulation 0 .. 1
         Meters() {
+            for (auto& b : bend) b.store(0.0f);
+            for (auto& w : wheel) w.store(0.0f);
             for (auto& z : partZone) z.store(0);
             for (auto& p : outPeak) p.store(0.0f);
             for (auto& p : partPeak) p.store(0.0f);
@@ -296,7 +299,21 @@ public:
         default: break;
         }
     }
-    void pitchBend(int channel, double value) { chan_[channel & 15].bend = static_cast<float>(value < -1.0 ? -1.0 : (value > 1.0 ? 1.0 : value)); }
+    void pitchBend(int channel, double value) { chan_[channel & 15].bend = static_cast<float>(value > -1.0 ? (value < 1.0 ? value : 1.0) : (value <= -1.0 ? -1.0 : 0.0)); }
+    /**
+     * The wheels of the window and of the DAW's parameters, which have no channel: every channel gets them.
+     * Where a part plays MPE the bend of the other channels belongs to single notes, so only the first channel's is set.
+     */
+    void bendAll(double value) {
+        bool mpe = false;
+        if (doc_ != nullptr)
+            for (int p = 0; p < kParts; ++p) mpe = mpe || doc_->parts[p].v[kPMpe] >= 0.5;
+        for (int c = 0; c < (mpe ? 1 : 16); ++c) pitchBend(c, value);
+    }
+    void wheelAll(double value) {
+        const float v = static_cast<float>(value > 0.0 ? (value < 1.0 ? value : 1.0) : 0.0); // not a number: down
+        for (Chan& c : chan_) c.wheel = v;
+    }
     void channelPressure(int channel, int value) { chan_[channel & 15].pressure = static_cast<float>(value & 127) / 127.0f; }
     void polyPressure(int channel, int key, int value) {
         for (Voice& v : voices_)
@@ -1165,6 +1182,10 @@ private:
         }
         for (int p = 0; p < kParts; ++p) meters.partZone[p].store(newestOf[p] != nullptr ? newestOf[p]->zoneId : 0, std::memory_order_relaxed);
         meters.voices.store(count, std::memory_order_relaxed);
+        for (int c = 0; c < 16; ++c) {
+            meters.bend[c].store(chan_[c].bend, std::memory_order_relaxed);
+            meters.wheel[c].store(chan_[c].wheel, std::memory_order_relaxed);
+        }
         for (int i = 0; i < 4; ++i) meters.keys[i].store(keys[i], std::memory_order_relaxed);
         meters.zone.store(newest != nullptr ? newest->zoneId : 0, std::memory_order_relaxed);
         if (newest != nullptr && newest->length > 0) {

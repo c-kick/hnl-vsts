@@ -112,6 +112,7 @@ int main(int argc, char** argv) {
         ui->parameterChanged(kMeterOutR, -10.4f);
         ui->parameterChanged(kMeterVoices, 6.0f);
         ui->parameterChanged(kMacro1, 40.0f);
+        ui->parameterChanged(kWheel, 40.0f);
     }
     const auto page = [ui](int p) { click(ui, UI_BASE_WIDTH - 12.0 - (5 - p) * 76.0 + 36.0, 66.0); };
     const auto view = [ui](int v) { click(ui, 264.0 + v * 84.0 + 40.0, 96.0); };

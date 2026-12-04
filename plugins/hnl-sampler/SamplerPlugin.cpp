@@ -88,11 +88,17 @@ protected:
         // Within the parameter's range, whatever the host sends; the default when it is not a number.
         const ParamInfo& p = kParams[index];
         values_[index].store(hnl::cleanParam(value, p.min, p.max, p.def), std::memory_order_relaxed);
+        // A wheel is where it was last put, by its parameter or by MIDI: only setting the parameter moves it.
+        if (index == kBend) bendSet_.store(true, std::memory_order_release);
+        else if (index == kWheel) wheelSet_.store(true, std::memory_order_release);
     }
 
     void sampleRateChanged(double newSampleRate) override { prepare(newSampleRate); }
 
-    void activate() override { sampler_.reset(); }
+    void activate() override {
+        sampler_.reset();
+        pushWheels(true);
+    }
 
     void run(const float**, float** outputs, uint32_t frames, const MidiEvent* events, uint32_t eventCount) override {
         hnl::sampler::Engine& engine = sampler_.engine;
@@ -101,6 +107,7 @@ protected:
         for (int m = 0; m < hnl::sampler::kMacros; ++m) engine.setMacro(m, 0.01f * values_[kMacro1 + m].load(std::memory_order_relaxed));
         const TimePosition& time = getTimePosition();
         engine.setTempo(time.bbt.valid ? time.bbt.beatsPerMinute : 120.0);
+        pushWheels(false);
 
         // Render up to each event, then apply it, so notes start on their exact sample.
         float* out[DISTRHO_PLUGIN_NUM_OUTPUTS];
@@ -125,6 +132,7 @@ protected:
             for (int c = 0; c < DISTRHO_PLUGIN_NUM_OUTPUTS; ++c) std::memset(outputs[c], 0, sizeof(float) * frames);
             hnl::guardTrips().fetch_add(1u, std::memory_order_relaxed);
             sampler_.reset();
+            pushWheels(true);
         }
 
         // Output peak meters fall 20 dB/s.
@@ -154,11 +162,19 @@ private:
     void prepare(double sampleRate) {
         sampleRate_ = sampleRate > 0.0 ? sampleRate : 48000.0;
         sampler_.prepare(sampleRate_);
+        pushWheels(true);
+    }
+
+    /** The wheels as the parameters have them, on every channel: those just set, or both after the engine started anew. */
+    void pushWheels(bool both) {
+        if (bendSet_.exchange(false, std::memory_order_acquire) || both) sampler_.engine.bendAll(values_[kBend].load(std::memory_order_relaxed) / 100.0);
+        if (wheelSet_.exchange(false, std::memory_order_acquire) || both) sampler_.engine.wheelAll(values_[kWheel].load(std::memory_order_relaxed) / 100.0);
     }
 
     hnl::sampler::Sampler sampler_;
     double sampleRate_ = 48000.0;
     std::atomic<float> values_[kInputParamCount];
+    std::atomic<bool> bendSet_{false}, wheelSet_{false};
     float meters_[kParamCount - kInputParamCount] = {};
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SamplerPlugin)
