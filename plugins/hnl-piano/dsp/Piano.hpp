@@ -40,6 +40,12 @@
 // side, and it vanishes when left and right are summed, so in mono nothing
 // cancels. How far each modulator pushes follows velocity and fades during
 // the note, so a hard note barks and then mellows.
+//
+// CONCERT GRAND
+//
+// The one voice that is not computed: recordings of every key of a concert grand
+// at five strengths, and the measured response of a hall in place of the small
+// reverb (see Concert.hpp, Hall.hpp and concert/SOURCES.md).
 #pragma once
 
 #include <atomic>
@@ -52,10 +58,12 @@
 #include <mutex>
 #include <thread>
 
+#include "Concert.hpp"
 #include "DanceData.hpp"
 #include "GrandData127.hpp"
 #include "GrandData40.hpp"
 #include "GrandData85.hpp"
+#include "Hall.hpp"
 #include "StageData127.hpp"
 #include "StageData32.hpp"
 #include "StageData64.hpp"
@@ -66,7 +74,7 @@ namespace hnl {
 
 constexpr int kMaxVoices = 64;
 
-enum PianoVoice { kWorkstation, kFmElectric, kStage, kDance, kGrand, kVoiceCount };
+enum PianoVoice { kWorkstation, kFmElectric, kStage, kDance, kGrand, kConcert, kVoiceCount };
 
 struct PianoParams {
     int voice = kWorkstation;
@@ -97,6 +105,9 @@ struct Wave {
     double freq = 261.63;  // its pitch when played at that rate
     double scale = 1.0;    // what one step of the stored numbers is worth
     int length = 0;
+    // Where a recording goes round while the note still sounds: there it goes back this far, and on that much softer.
+    int roundAt = 0, roundBack = 0;
+    double roundGain = 1.0;
     std::vector<int16_t> data[2]; // left and right, 16 bits as in the machines of the time
 };
 
@@ -282,8 +293,77 @@ private:
     std::vector<Wave> waves_;
 };
 
-/** A fitted voice: one set of waves, or several for different velocities. */
+/** The recordings of the Concert Grand, decoded: some 280 MB. */
+struct ConcertSet {
+    Wave wave[concert::kLayers][concert::kKeys];
+
+    /** False when there are no recordings, they cannot be read, or there is no memory for them. */
+    bool load() {
+        if (!concert::available()) return false;
+        std::atomic<bool> good{true};
+        const concert::Resampler resampler;
+        std::thread workers[concert::kLayers];
+        for (int i = 0; i < concert::kLayers; ++i) {
+            const auto work = [this, i, &good, &resampler] {
+                try {
+                    if (!decode(i, resampler)) good = false;
+                } catch (...) { good = false; }
+            };
+            try {
+                workers[i] = std::thread(work);
+            } catch (...) { work(); } // no more threads to be had
+        }
+        for (std::thread& t : workers) if (t.joinable()) t.join();
+        return good;
+    }
+
+private:
+    bool decode(int layer, const concert::Resampler& resampler) {
+        const std::unique_ptr<concert::Mp3> mp3(concert::files().open(concert::files().layer[layer]));
+        std::vector<float> in[2], out[2];
+        // What an MP3 starts with: a frame that only describes it, and the delay of coding and decoding.
+        constexpr size_t kLead = 1152 + 1105;
+        size_t gone = 0; // samples decoded and dropped again
+        for (int key = 0; key < concert::kKeys; ++key) {
+            const size_t start = kLead + static_cast<size_t>(std::lround(concert::kOffset[key] * concert::kRecordedRate)) - gone;
+            const size_t want = start + static_cast<size_t>(concert::kSeconds[key] * concert::kRecordedRate);
+            while (in[0].size() < want + concert::Resampler::kHalf)
+                if (!mp3->next(in[0], in[1])) {
+                    if (in[0].size() < want) return false; // cut short
+                    break;
+                }
+            Wave& w = wave[layer][key];
+            w.root = concert::kLowest + key;
+            w.rate = concert::kStoredRate;
+            w.freq = 440.0 * std::pow(2.0, (w.root - 69) / 12.0); // the piano keeps the tuning it was given
+            w.length = static_cast<int>(concert::kSeconds[key] * concert::kStoredRate);
+            double peak = 1e-9;
+            for (int c = 0; c < 2; ++c) {
+                resampler.run(in[1 - c], start, w.length, out[c]); // recorded with the bass on the right: turned round (see Hall.hpp)
+                const float trim = static_cast<float>(concert::trim(layer, key, c));
+                for (float& v : out[c]) { v *= trim; peak = std::max(peak, static_cast<double>(std::fabs(v))); }
+            }
+            if (const concert::Round& round = concert::kRound[layer][key]; round.back > 0) {
+                w.roundAt = w.length - static_cast<int>(concert::kFadeOut * concert::kStoredRate);
+                w.roundBack = round.back;
+                w.roundGain = std::pow(10.0, -round.softer / 2000.0);
+            }
+            w.scale = peak / 32000.0;
+            for (int c = 0; c < 2; ++c) {
+                w.data[c].assign(static_cast<size_t>(w.length) + 4, 0);
+                for (int i = 0; i < w.length; ++i) w.data[c][i] = static_cast<int16_t>(std::lround(out[c][i] / w.scale));
+            }
+            const size_t done = want - concert::Resampler::kHalf;
+            for (auto& v : in) v.erase(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(done));
+            gone += done;
+        }
+        return true;
+    }
+};
+
+/** A fitted voice: one set of waves, or several for different velocities. Or the recorded one. */
 struct Bank {
+    std::unique_ptr<ConcertSet> concert;          // the Concert Grand has this and none of the rest
     std::vector<std::unique_ptr<WaveSet>> layers; // softest first
     std::vector<int> velocity;                    // the velocity each layer was measured at
     std::vector<int> low, top;                    // the lowest and highest key each layer has a wave for
@@ -302,6 +382,9 @@ struct Bank {
 
     /** The voice's waves if they have been computed, else null. Never waits: safe on the audio thread. */
     static const Bank* ready(int voice) { return shared().ready[voice].load(std::memory_order_acquire); }
+
+    /** Whether a voice turned out not to be there: only the Concert Grand can, without its recordings or the memory for them. */
+    static bool missing(int voice) { return shared().missing[voice].load(std::memory_order_acquire); }
 
     /** Asks the worker thread to compute a voice's waves. Never waits: safe on the audio thread. */
     static void request(int voice) { shared().wanted.fetch_or(1u << voice, std::memory_order_release); }
@@ -331,16 +414,38 @@ struct Bank {
         if (--s.users > 0) return;
         s.stop.store(true, std::memory_order_release);
         if (s.worker.joinable()) s.worker.join();
+        // Nobody plays any more: let go of the one voice that takes a lot of memory.
+        std::lock_guard<std::mutex> build(s.buildLock);
+        s.ready[kConcert].store(nullptr, std::memory_order_release);
+        s.banks[kConcert].reset();
+        s.missing[kConcert].store(false, std::memory_order_release);
     }
 
     /**
      * Computes a voice's waves if that has not been done yet, which takes most of a second, and
      * waits for it. Shared by every instance. Not for the audio thread: there, use ready() and request().
+     * Null when the voice is missing().
      */
-    static const Bank& get(int voice) {
+    static const Bank* get(int voice) {
         Shared& s = shared();
         std::lock_guard<std::mutex> guard(s.buildLock);
         std::unique_ptr<Bank>& b = s.banks[voice];
+        if (!b && voice == kConcert) {
+            if (missing(voice)) return nullptr;
+            std::unique_ptr<Bank> fresh;
+            try {
+                fresh = std::make_unique<Bank>();
+                fresh->concert = std::make_unique<ConcertSet>();
+                if (!fresh->concert->load()) fresh.reset();
+            } catch (...) { fresh.reset(); }
+            if (!fresh) {
+                s.missing[voice].store(true, std::memory_order_release);
+                return nullptr;
+            }
+            fresh->stereo = true;
+            b = std::move(fresh);
+            s.ready[voice].store(b.get(), std::memory_order_release);
+        }
         if (!b) {
             b = std::make_unique<Bank>();
             const auto add = [&](const pianodata::Note* notes, int count, int top, double rate, int vel, int low = 0, const pianodata::Note* right = nullptr, bool wide = false) {
@@ -371,7 +476,7 @@ struct Bank {
             }
             s.ready[voice].store(b.get(), std::memory_order_release); // only now may the audio thread see it
         }
-        return *b;
+        return b.get();
     }
 
 private:
@@ -379,6 +484,7 @@ private:
         std::mutex buildLock, workerLock;
         std::unique_ptr<Bank> banks[kVoiceCount];
         std::atomic<const Bank*> ready[kVoiceCount] = {};
+        std::atomic<bool> missing[kVoiceCount] = {};
         std::atomic<uint32_t> wanted{0u};
         std::atomic<bool> stop{false};
         std::thread worker;
@@ -405,8 +511,8 @@ public:
             Bank::attach();
             attached_ = true;
         }
-        if (p_.voice != kFmElectric) Bank::get(p_.voice); // computed here, not at the first note
-        voice_ = p_.voice;
+        waitForVoice(); // computed here, not at the first note
+        hall_.prepare(fs_);
         reverb_.prepare(fs_);
         reverb_.setDecay(1.9);
         reverb_.setDamping(5500.0);
@@ -419,7 +525,9 @@ public:
     void reset() {
         for (Voice& v : voices_) v.active = false;
         reverb_.reset();
-        volume_ = volumeT_; rev_ = revT_;
+        hall_.reset();
+        hallTail_ = 0;
+        volume_ = volumeT_; rev_ = revT_; hallMix_ = hallMixT_;
         pedal_ = false;
         bend_ = 1.0;
         bendAt_ = 0.0;
@@ -435,8 +543,7 @@ public:
      */
     void setParams(const PianoParams& p) {
         store(p);
-        if (p_.voice != kFmElectric) Bank::get(p_.voice);
-        voice_ = p_.voice;
+        waitForVoice();
         apply();
     }
 
@@ -463,7 +570,10 @@ public:
         const int note = key + 12 * p_.octave;
         if (note < 0 || note > 127) return;
         for (Voice& v : voices_) // the same key again: the old note makes way
-            if (v.active && v.key == key) v.held = v.sustained = false;
+            if (v.active && v.key == key) {
+                v.held = v.sustained = false;
+                if (v.kind == kConcert) { v.struck = true; shape(v); }
+            }
         const bool fm = voice_ == kFmElectric;
         const Bank* const bank = fm ? nullptr : Bank::ready(voice_);
         if (!fm && bank == nullptr) return; // not prepared yet
@@ -477,8 +587,17 @@ public:
             v.layer = doubled ? (layer == 0 ? -1 : 1) : 0;
             v.velocity = velocity / 127.0;
             v.held = true;
-            v.sustained = false;
-            if (!fm) {
+            v.sustained = v.struck = false;
+            if (voice_ == kConcert) {
+                // Velocity below 100% moves every touch towards the hardest. The layer gives the colour: Tone to
+                // the right takes it from a harder touch than the one played, at the level of the one played.
+                const double touch = 127.0 - std::clamp(p_.velocity, 0.0, 100.0) / 100.0 * (127 - velocity);
+                const int at = concert::layerFor(touch + 0.44 * std::max(0.0, p_.tone));
+                const int wave = std::clamp(note - concert::kLowest, 0, concert::kKeys - 1);
+                v.wave = &bank->concert->wave[at][wave];
+                v.base = kConcertLevel * v.wave->scale * concert::gainFor(at, wave, touch);
+                v.placed = true;
+            } else if (!fm) {
                 const int layer = bank->layerFor(velocity, note);
                 v.wave = &bank->layers[layer]->forNote(note);
                 v.layerVelocity = bank->velocity[layer] / 127.0;
@@ -555,13 +674,17 @@ public:
             const int n = std::min(kChunk, frames - start);
             std::fill(mixL_, mixL_ + n, 0.0);
             std::fill(mixR_, mixR_ + n, 0.0);
+            std::fill(hallL_, hallL_ + n, 0.0);
+            std::fill(hallR_, hallR_ + n, 0.0);
             waver(n);
             sounding = 0;
             for (Voice& v : voices_) {
                 if (!v.active) continue;
                 if (v.kind == kFmElectric) renderFm(v, n);
-                else render(v, n);
+                else if (v.kind == kConcert) render(v, n, hallL_, hallR_);
+                else render(v, n, mixL_, mixR_);
                 ++sounding;
+                if (v.kind == kConcert) hallTail_ = static_cast<long>(Hall::kSeconds * fs_); // the hall rings out, then rests
             }
             if (sounding > 0) tail_ = static_cast<long>(4.0 * fs_); // let the reverb ring out, then rest
             const bool idle = sounding == 0 && tail_ <= 0;
@@ -575,6 +698,7 @@ public:
                     l += rev_ * wl;
                     r += rev_ * wr;
                 }
+                if (hallTail_ > 0) addHall(i, l, r);
                 pk[0] = std::max(pk[0], std::fabs(l));
                 pk[1] = std::max(pk[1], std::fabs(r));
                 left[start + i] = static_cast<float>(l);
@@ -584,6 +708,7 @@ public:
                 tail_ -= n;
                 if (tail_ <= 0) reverb_.reset();
             }
+            if (hallTail_ > 0) hallTail_ -= n; // by then nothing is left in it to clear
         }
         meters.voices.store(static_cast<float>(sounding), std::memory_order_relaxed);
         for (int c = 0; c < 2; ++c)
@@ -603,9 +728,15 @@ private:
         p_.volume = std::clamp(p.volume, -120.0, 24.0);
     }
 
+    /** Takes the voice asked for, and waits until its waves are there. Not for the audio thread. */
+    void waitForVoice() {
+        if (p_.voice == kFmElectric || Bank::get(p_.voice) != nullptr) voice_ = p_.voice;
+        else if (voice_ != kFmElectric) Bank::get(voice_); // missing: the voice there was
+    }
+
     /** Moves to the voice asked for once its waves are there. */
     void adoptVoice() {
-        if (voice_ == p_.voice) return;
+        if (voice_ == p_.voice || (p_.voice != kFmElectric && Bank::missing(p_.voice))) return;
         if (p_.voice == kFmElectric || Bank::ready(p_.voice) != nullptr) voice_ = p_.voice;
         else Bank::request(p_.voice);
     }
@@ -627,6 +758,8 @@ private:
     struct Voice {
         bool active = false, held = false, sustained = false;
         int key = 0, note = 60, layer = 0, kind = kWorkstation;
+        bool struck = false; // Concert Grand: its key was struck again, so the hammer stops it, pedal or not
+        double base = 0.0;   // Concert Grand: its level, set when it was struck
         bool placed = false; // its wave already has the key where it was heard: no panning by key
         uint64_t age = 0;
         const Wave* wave = nullptr;
@@ -689,6 +822,17 @@ private:
             // Dampers: slow to quieten the heavy bass strings, quick in the treble, and none at all on the top keys.
             const double dampers = std::clamp(std::pow(2.0, -(v.note - 60) / 20.0), 0.5, 2.5);
             v.release = v.note >= 90 ? v.decay : std::exp(-6.908 / (0.001 * std::clamp(p_.release, 5.0, 10000.0) * dampers * fs_));
+        }
+
+        if (v.kind == kConcert) {
+            // Recorded at this very touch, so there is no filter until Tone asks for one.
+            v.level = v.base * (v.layer != 0 ? 0.7071 : 1.0);
+            const double dark = std::max(0.0, -p_.tone) / 100.0, cutoff = 40000.0 * std::pow(2.0, dark * ((v.note - 60) / 24.0 - 5.3));
+            v.lpCoef = dark > 0.0 ? 1.0 - std::exp(-2.0 * kPi * std::max(cutoff, 150.0) / fs_) : 1.0;
+            // Dampers as Open Grand has them at a Release of 600 ms: slow in the bass, none above G6.
+            const double below = std::clamp((92 - v.note) / 71.0, 0.0, 1.0);
+            const double fade = (0.022 + 0.062 * below * below) * std::clamp(p_.release, 5.0, 10000.0) / 600.0;
+            v.release = v.struck ? std::exp(-1.0 / (0.042 * fs_)) : (v.note > 91 ? v.decay : std::exp(-1.0 / (fade * fs_)));
         }
 
         // Width narrows the recording towards mono; the keys lie low to high from left to right,
@@ -785,11 +929,15 @@ private:
 
     // --------------------------------------------------------- workstation
 
-    void render(Voice& v, int n) {
+    /** Plays a voice's wave into left and right. */
+    void render(Voice& v, int n, double* left, double* right) {
         const Wave& w = *v.wave;
         const int16_t* d[2] = {w.data[0].data(), w.data[1].data()};
         const double end = w.length - 1, step = v.step * vibrato_;
+        // A recording that goes round does so over its last stretch before roundAt, where it fades into itself.
+        const double fade = concert::kRoundFade * w.rate, from = w.roundBack > 0 ? w.roundAt - fade : 1e18;
         for (int i = 0; i < n; ++i) {
+            if (w.roundBack > 0 && v.pos >= w.roundAt) { v.pos -= w.roundBack; v.env *= w.roundGain; }
             if (v.pos >= end) { v.active = false; return; } // the note has run its course
             const int at = static_cast<int>(v.pos);
             const double f = v.pos - at;
@@ -798,12 +946,19 @@ private:
             for (int ch = 0; ch < 2; ++ch) {
                 const double ym = d[ch][im], y0 = d[ch][at], y1 = d[ch][at + 1], y2 = d[ch][at + 2];
                 const double c1 = 0.5 * (y1 - ym), c2 = ym - 2.5 * y0 + 2.0 * y1 - 0.5 * y2, c3 = 0.5 * (y2 - ym) + 1.5 * (y0 - y1);
-                v.lp1[ch] += v.lpCoef * (((c3 * f + c2) * f + c1) * f + y0 - v.lp1[ch]);
+                double y = ((c3 * f + c2) * f + c1) * f + y0;
+                if (v.pos > from) {
+                    const int16_t* const e = d[ch] + at - w.roundBack;
+                    const double t = std::min(1.0, (v.pos - from) / fade);
+                    const double b1 = 0.5 * (e[1] - e[-1]), b2 = e[-1] - 2.5 * e[0] + 2.0 * e[1] - 0.5 * e[2], b3 = 0.5 * (e[2] - e[-1]) + 1.5 * (e[0] - e[1]);
+                    y += t * (w.roundGain * (((b3 * f + b2) * f + b1) * f + e[0]) - y);
+                }
+                v.lp1[ch] += v.lpCoef * (y - v.lp1[ch]);
                 v.lp2[ch] += v.lpCoef * (v.lp1[ch] - v.lp2[ch]);
                 s[ch] = v.lp2[ch] * v.env * v.level;
             }
-            mixL_[i] += s[0] * v.mix[0][0] + s[1] * v.mix[0][1];
-            mixR_[i] += s[0] * v.mix[1][0] + s[1] * v.mix[1][1];
+            left[i] += s[0] * v.mix[0][0] + s[1] * v.mix[0][1];
+            right[i] += s[0] * v.mix[1][0] + s[1] * v.mix[1][1];
 
             v.env *= (v.held || v.sustained) ? v.decay : v.release;
             v.pos += step;
@@ -811,15 +966,36 @@ private:
         if (v.env < 1e-5) v.active = false;
     }
 
+    /**
+     * The Concert Grand in its hall. Up to a Reverb of kHallFull the sound moves from the dry piano to a seat in
+     * the hall (whose response holds the direct sound too). From there on a later return is added.
+     */
+    void addHall(int i, double& l, double& r) {
+        hallMix_ = hallMixT_ + gainCoef_ * (hallMix_ - hallMixT_);
+        const double x = hallL_[i] * volume_, y = hallR_[i] * volume_;
+        const double wet = hall_.ready() ? std::min(1.0, hallMix_ / kHallFull) : 0.0;
+        double dl = x, dr = y, wl, wr;
+        if (hall_.ready()) hall_.dry(dl, dr);
+        l += 0.8 * (1.0 - wet) * dl;
+        r += 0.8 * (1.0 - wet) * dr;
+        if (!hall_.ready()) return;
+        hall_.process(x, y, 0.45 * std::max(0.0, hallMix_ - kHallFull), wl, wr);
+        l += wet * wl;
+        r += wet * wr;
+    }
+
     void configure() {
         volumeT_ = dbToLin(p_.volume);
         const double r = std::clamp(p_.reverb, 0.0, 100.0) / 100.0;
         revT_ = 1.5 * r * r;
+        hallMixT_ = r;
     }
 
     static constexpr int kChunk = 64;
     static constexpr double kVoiceLevel = 0.16; // a hard eight-note chord stays just under full scale
     static constexpr double kFmLevel = 0.10;    // as loud as the workstation voice
+    static constexpr double kConcertLevel = 0.85; // likewise
+    static constexpr double kHallFull = 0.38;
     static constexpr double kVibratoRate = 5.5, kVibratoCents = 30.0; // with the modulation wheel all the way up
 
     PianoParams p_;
@@ -828,11 +1004,14 @@ private:
     double wheel_ = 0.0, wheelT_ = 0.0, wheelCoef_ = 0.0, vibrato_ = 1.0, vibratoPhase_ = 0.0;
     bool pedal_ = false, attached_ = false;
     int voice_ = kWorkstation; // the voice new notes get: p_.voice once its waves are there
-    long tail_ = 0;
+    long tail_ = 0, hallTail_ = 0;
+    double hallMix_ = 0.0, hallMixT_ = 0.0;
     uint64_t clock_ = 0;
     Voice voices_[kMaxVoices];
     double mixL_[kChunk] = {}, mixR_[kChunk] = {};
+    double hallL_[kChunk] = {}, hallR_[kChunk] = {}; // the Concert Grand, on its way to the hall
     Reverb reverb_;
+    Hall hall_;
 };
 
 } // namespace hnl

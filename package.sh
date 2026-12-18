@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 hnldesign/c_kick/Klaas Leussink
 # Zips the built plugins for the Downloads release: dist/<Plugin>-win64.zip holds <Plugin>.vst3, <Plugin>.clap
-# and the licence (LICENSE.txt).
+# and the licence (LICENSE.txt), and for a plugin with sounds of others their credits (CREDITS.txt).
 # The name carries no version, so that the link to a plugin's download never changes; release.sh uploads them.
 # Run ./build.sh first.
 #   ./package.sh               all plugins
@@ -20,6 +20,10 @@ for p do
     zip="$name-win64.zip"
     rm -f "dist/$zip"
     cp LICENSE dist/LICENSE.txt
-    (cd dist && python3 -m zipfile -c "$zip" "$name.vst3" "$name.clap" LICENSE.txt)
+    # Sounds whose makers ask to be named: their credits go along.
+    credits=""
+    rm -f dist/CREDITS.txt
+    [ ! -f "plugins/$p/concert/SOURCES.md" ] || { cp "plugins/$p/concert/SOURCES.md" dist/CREDITS.txt; credits=CREDITS.txt; }
+    (cd dist && python3 -m zipfile -c "$zip" "$name.vst3" "$name.clap" LICENSE.txt $credits)
     echo "dist/$zip ($version)"
 done

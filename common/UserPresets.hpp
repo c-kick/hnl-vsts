@@ -194,6 +194,33 @@ inline fs::path folder(const char* plugin) {
 #endif
 }
 
+/**
+ * For a plugin that was renamed: copies the presets saved under its former name, once, when there is no folder
+ * under the new name yet. The old files stay, for whoever goes back to the older version. The copy is made beside
+ * the new folder and then put in its place, so that one that fails halfway is made again the next time.
+ */
+inline void adopt(const char* plugin, const char* former) {
+    const fs::path to = folder(plugin), from = folder(former);
+    std::error_code ec;
+    if (to.empty() || to == from || fs::exists(to, ec) || ec || !fs::is_directory(from, ec)) return;
+    const fs::path temp = to.parent_path() / "Presets.new";
+    fs::remove_all(temp, ec);
+    fs::create_directories(temp, ec);
+    if (ec) return;
+    fs::directory_iterator it(from, ec), end;
+    for (int seen = 0; !ec && it != end && seen < 2000; it.increment(ec), ++seen) {
+        std::error_code skip; // a file that cannot be looked at is not a preset
+        if (it->path().extension().u8string() != kExtension || !it->is_regular_file(skip)) continue;
+        fs::copy_file(it->path(), temp / it->path().filename(), ec);
+        if (ec) break;
+    }
+    if (!ec) fs::rename(temp, to, ec);
+    if (ec) {
+        std::error_code ignored;
+        fs::remove_all(temp, ignored);
+    }
+}
+
 } // namespace presetfile
 
 /**

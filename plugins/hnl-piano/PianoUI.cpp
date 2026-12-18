@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 hnldesign/c_kick/Klaas Leussink
 
-// HNL Digital Piano: user interface (NanoVG). All coordinates are in a fixed
+// HNL Piano: user interface (NanoVG). All coordinates are in a fixed
 // UI_BASE_WIDTH x UI_BASE_HEIGHT design space, scaled by the host's UI scale.
 #include <cmath>
 #include <cstdio>
@@ -155,7 +155,7 @@ protected:
         const hnl::ui::Theme theme = k.theme();
         hnl::ui::faceplate(*this, k, UI_BASE_WIDTH, UI_BASE_HEIGHT);
 
-        hnl::ui::title(*this, "DIGITAL PIANO", rgb(k.plateText), rgb(k.plateDim));
+        hnl::ui::title(*this, "PIANO", rgb(k.plateText), rgb(k.plateDim));
         std::string presetText = presetName_;
         if (presetModified()) presetText += " *";
         if (!presetNote_.empty()) presetText = presetNote_;
@@ -592,6 +592,7 @@ private:
     std::string presetNote_; // shown in place of the name until the next click
     hnl::ui::HelpTips help_;
     hnl::ui::SkinMenu skin_;
+    // Under the plugin's former name, so that the window keeps the size it was left at.
     hnl::ui::WindowSize<PianoUI> size_{*this, "digital-piano", UI_BASE_WIDTH, UI_BASE_HEIGHT};
 
     DISTRHO_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PianoUI)

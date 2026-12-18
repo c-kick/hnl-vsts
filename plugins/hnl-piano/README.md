@@ -1,9 +1,9 @@
-# HNL Digital Piano
+# HNL Piano
 
-An instrument with five pianos in one plugin: four digital pianos from the 1980s and 1990s, and a concert grand.
-Each is a voice of its own and all five are in stereo.
+An instrument with six pianos in one plugin: four digital pianos from the 1980s and 1990s, and two concert grands,
+one computed and one recorded. Each is a voice of its own and all six are in stereo.
 
-![HNL Digital Piano](docs/preview.png)
+![HNL Piano](docs/preview.png)
 
 | Grand | Help tips | Presets | Saving a preset |
 | --- | --- | --- | --- |
@@ -13,7 +13,7 @@ Each is a voice of its own and all five are in stereo.
 
 ## Installing
 
-[Download HNL-Digital-Piano-win64.zip](https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Digital-Piano-win64.zip),
+[Download HNL-Piano-win64.zip](https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Piano-win64.zip),
 the current build for 64-bit Windows.
 
 The zip holds the plugin as VST3 and as CLAP. Your DAW needs only one of the two.
@@ -21,9 +21,13 @@ The zip holds the plugin as VST3 and as CLAP. Your DAW needs only one of the two
 - **VST3:** copy the `.vst3` folder to `C:\Program Files\Common Files\VST3\`.
 - **CLAP:** copy the `.clap` file to `C:\Program Files\Common Files\CLAP\`.
 
+**Coming from HNL Digital Piano?** This is the same plugin under a new name. Remove `HNL-Digital-Piano.vst3` (or
+`.clap`) from that folder first: a DAW sees both as one and the same plugin. Presets you saved are copied to the new
+name the first time the window opens.
+
 ## Quick start
 
-1. Add HNL Digital Piano as an instrument. In Reason you find it under the instruments, not the effects.
+1. Add HNL Piano as an instrument. In Reason you find it under the instruments, not the effects.
 2. Choose a piano with **Voice**, or pick one of the presets from the menu at the top right.
 3. Play. The keyboard in the window plays notes too, which is handy for trying a sound without a MIDI keyboard.
 4. Shape the sound with **Tone**, **Velocity** and **Release**.
@@ -39,6 +43,7 @@ The **?** button switches on help tips for every control.
 | Stage 80s | The rounded, slightly artificial stage piano of the mid 1980s. Its tone changes a lot with touch. | Fitted to single notes at four velocities, one every six keys, rendered with an emulator of the original sound engine. Within about 1.5 dB of them. |
 | Dance 90s | The thin, cutting piano of 1990s dance records. | Worked out from three recorded chords around middle C, which was the only reference available. Chords it plays are within about 2.5 dB of those. The rest of the keyboard is extrapolated and the attack is blurred. This is the weakest of the fitted voices. |
 | Grand | A concert grand, from soft to loud. | Fitted in stereo to single notes of a real grand played soft, medium and loud, every third key, from the University of Iowa Musical Instrument Samples. |
+| Concert Grand | A concert grand in a concert hall. | Recordings of all 88 keys at five strengths, the sound called Lune II in [Open Grand](https://github.com/o-zhu/open_grand), made from The bitKlavier Grand. The only voice that plays recordings. |
 
 A change of voice applies to new notes. Notes that are already sounding keep the voice they started with.
 
@@ -48,7 +53,7 @@ with a voice already chosen, that voice is there from the first note.
 
 ### How a fitted voice is made
 
-**No audio of any instrument is stored in the plugin or in this repository.** A fitted voice holds measurements
+**A fitted voice holds no audio of any instrument.** (Concert Grand is not fitted: it does.) It holds measurements
 of the reference notes. For each note that is every partial (its frequency, its starting phase, and its level at
 29 moments from the first millisecond to ten seconds) and the dull knock of the attack. From those the plugin
 adds up sine waves into one wave per measured note and velocity. As on the original machines, each wave serves
@@ -59,12 +64,12 @@ bands over the first seconds of a note.
 
 ### Stereo
 
-The measured pianos are mono, except the grand. The plugin makes their waves in stereo, as if they were recorded
+The measured pianos are mono, except Grand. The plugin makes their waves in stereo, as if they were recorded
 with two microphones: left and right carry the same partials at somewhat different levels and phases. The
 fundamental has the same level on both sides, so no note leans to one side by chance and the bass stays in the
 middle. With **Width** at 0% the result is mono, and closest to the measured sound.
 
-All voices except Grand also place low keys a little to the left and high keys a little to the right.
+All voices except Grand and Concert Grand also place low keys a little to the left and high keys a little to the right.
 
 ### FM Electric
 
@@ -102,18 +107,37 @@ sets of waves, and a filter covers the steps in between.
 An earlier version of this voice was a model written from the physics alone. It did not sound convincing and
 was replaced by the fitted one.
 
+### Concert Grand
+
+This voice plays recordings: every key of a concert grand at five strengths, as edited for Open Grand. Who made
+them, and under which licence, is in [`concert/SOURCES.md`](concert/SOURCES.md).
+
+- **The hall.** The Reverb knob works differently here. At 0% you hear the piano dry. Up to 38% the sound moves to
+  a seat in a measured concert hall, where the preset Concert Grand has it. Above that a later echo of the hall is
+  added, which also colours the tone.
+- **Touch.** The recording made nearest to your touch plays, at the level of your touch. Velocity below 100% moves
+  every touch towards the hardest, in level and in colour. Tone to the right takes the colour of a harder touch at
+  the same loudness. Tone to the left closes a filter. In the middle there is no filter at all.
+- **Length.** The recordings last 7.4 seconds in the bass and less than 2 at the top. A key held longer rings on: the last
+  clean stretch of its recording is repeated, softer each time, at the pace at which the note was dying away.
+- **Evened out.** In the recordings some keys lie far to one side, and some jump in level between two strengths. Both
+  are corrected per key and strength. The tuning is as recorded, stretched towards the top as on a real piano. A few
+  keys still change colour audibly between two strengths.
+- **Memory.** The recordings take about 280 MB once the voice is chosen. All pianos in a song share them, and the
+  memory is given back when the last piano goes. They make the plugin itself about 38 MB larger.
+
 ## Controls
 
 | Control | What it changes |
 | --- | --- |
 | Volume | Output level. A hard eight-note chord stays just under full scale at 0 dB. |
-| Tone | Closes or opens the filter on every note. Turned to the right, the filter also stays open for soft notes. On FM Electric it sets how hard the tone barks, from mellow to bright and bell-like. |
+| Tone | Closes or opens the filter on every note. Turned to the right, the filter also stays open for soft notes. On FM Electric it sets how hard the tone barks, from mellow to bright and bell-like. On Concert Grand, right takes the colour of a harder touch. |
 | Velocity | How much playing harder adds level and brightness. At 0% every note is the same, which suits programmed stabs. |
 | Decay | How long a held note rings. 100% is the natural length (long in the bass, short in the treble). Lower values fade it sooner. |
-| Release | How long a note rings on after you let the key go: the time to fall 60 dB, from 50 ms to 5 s (default 600 ms). On Grand it follows the dampers, so it is longer in the bass and shorter in the treble. |
+| Release | How long a note rings on after you let the key go: the time to fall 60 dB, from 50 ms to 5 s (default 600 ms). On Grand it follows the dampers, so it is longer in the bass and shorter in the treble. Concert Grand does the same with dampers of its own. |
 | Detune | Above 0, every note sounds twice, one sharp and one flat, spread left and right. That takes two voices per note. On FM Electric it makes the shimmer faster instead. |
 | Width | 100% is the full stereo image, 0% is mono. |
-| Reverb | A touch of room. |
+| Reverb | A touch of room. On Concert Grand, a concert hall (see [above](#concert-grand)). |
 | Tune | Fine tuning, a semitone either way. |
 | Octave | Shifts the keyboard by up to two octaves. |
 | Voice | Which piano plays. |
@@ -134,7 +158,7 @@ and drag to slide over the keys. Notes from the DAW do not light up on it.
 They also move when you turn the wheels of your own keyboard. The DAW sees them as the parameters Pitch Bend
 and Mod Wheel, so both can be automated, and where they stand is saved with the song.
 
-**Presets.** The menu at the top right holds twenty-seven presets, and *Save as...* keeps your own. Presets
+**Presets.** The menu at the top right holds thirty presets, and *Save as...* keeps your own. Presets
 leave Volume, Tune and the two wheels alone.
 
 **Help.** The **?** button switches help on. Rest the mouse on any control to read what it does.
@@ -164,7 +188,7 @@ at once, and the size is remembered for this plugin. Neither is saved with the s
 ## Limits
 
 - Windows 64-bit only.
-- The Grand has no strings ringing in sympathy with the pedal down, no pedal or key noise, and no change of
+- Grand and Concert Grand have no strings ringing in sympathy with the pedal down, no pedal or key noise, and no change of
   tone when you strike a note again while it still sounds.
 - Dance 90s rests on three chords around middle C. Away from there it is an extrapolation.
 - FM Electric is a patch of its own and has not been compared with a reference instrument.
@@ -172,8 +196,10 @@ at once, and the size is remembered for this plugin. Neither is saved with the s
 
 ## What has and has not been tried
 
-- **A song saved with HNL House Piano.** The plugin had that name up to 0.3.0. It kept its identity when it was
-  renamed, so a song that used HNL House Piano should open with HNL Digital Piano. This has not been tried.
+- **Songs saved under a former name.** The plugin was HNL House Piano up to 0.3.0 and HNL Digital Piano up to
+  0.12.0. The IDs a DAW knows it by did not change with the last name, so a song that used HNL Digital Piano should
+  open with HNL Piano. This has not been tried yet.
+- **0.13.0 in Reason.** HNL Piano was loaded and played in Reason before this release.
 
 ## For developers
 
@@ -182,6 +208,7 @@ at once, and the size is remembered for this plugin. Neither is saved with the s
 `tests/run.sh` runs six test programs:
 
 - `dsp_test` measures the piano engine. It runs twice: plainly, and with the flags the plugin is built with.
+  A third, short run checks the piano built without the recordings.
 - `plugin_test` runs the plugin in DPF's wrapper.
 - `abuse_test` does everything a DAW is allowed to do (`common/tests/HostAbuse.hpp`).
 - `ui_presets_test`, `ui_skin_test` and `ui_size_test` drive the window itself: saving, loading and deleting a
@@ -189,20 +216,34 @@ at once, and the size is remembered for this plugin. Neither is saved with the s
 
 ### Code
 
-- `dsp/Piano.hpp`: the engine, with all five voices.
+- `dsp/Piano.hpp`: the engine, with all six voices.
 - `dsp/PianoFit.hpp`: what a fitted voice is made of.
+- `dsp/Concert.hpp`, `dsp/ConcertMap.hpp`, `ConcertData.cpp`: the recordings of Concert Grand, where each key lies in
+  them, and the files themselves (`concert/`) with the decoder.
+- `dsp/ConcertTrim.hpp`: what evens out those recordings and where each goes round, made by `tools/concert-fit/fit.sh` at
+  the top of the repository.
+- `dsp/Hall.hpp`: the concert hall, a convolution without latency.
 - `dsp/*Data.hpp`: the measurements of the fitted voices.
 - `tools/fit.cpp`, `tools/fit_chords.cpp`: the programs that make those measurements from recordings.
 - `PianoPlugin.cpp`, `PianoUI.cpp`: the DPF plugin and its window.
 - `Params.hpp`, `Presets.hpp`, `Help.hpp`: the parameters, the presets and the help texts.
 
-The waves of a voice are computed on a thread of their own, away from the audio thread.
+The waves of a voice are computed, or loaded, on a thread of their own, away from the audio thread.
 
 The parameters the DAW sees are the eleven controls in the table above and the two wheels, plus five meters it
 can read: the output peak left and right, the number of voices sounding, and where the two wheels stand. New parameters are added at the end, because
 DAWs store automation by position.
 
 ## Changelog
+
+### 0.13.0 (2026-12-18)
+
+- The plugin is now called HNL Piano; it was HNL Digital Piano. Its IDs stay the same, so songs should find it, and the
+  presets you saved are copied to the new name. Remove the old plugin file when you install this one.
+- New: the voice Concert Grand, recordings of a concert grand in a measured concert hall, taken over from Open Grand
+  (see `concert/SOURCES.md`), with three presets. The download grows from 2 to 78 MB.
+- Automation of the Voice parameter in an existing song may choose another voice than before, because the list is one
+  longer. A voice that was simply set is not affected.
 
 ### 0.12.0 (2026-12-03)
 

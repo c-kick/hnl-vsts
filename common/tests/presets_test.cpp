@@ -172,6 +172,42 @@ static void testDefaultFolder() {
     if (was != nullptr) setenv("HOME", home.c_str(), 1);
 }
 
+/** A renamed plugin takes the presets of its former name along, once, and leaves the old files. */
+static void testAdopt(const fs::path& base) {
+    using hnl::presetfile::adopt;
+    const char* home = std::getenv("HOME");
+    const std::string was = home != nullptr ? home : "";
+    unsetenv("HNL_PRESET_DIR");
+    unsetenv("XDG_CONFIG_HOME");
+    setenv("HOME", base.c_str(), 1);
+    const fs::path from = hnl::presetfile::folder("Old Name"), to = hnl::presetfile::folder("Test Plugin");
+
+    adopt("Test Plugin", "Old Name");
+    check(!fs::exists(to), "renamed: nothing saved under the old name, nothing made");
+    fs::create_directories(from / "sub.hnlpreset");
+    write(from / "Warm.hnlpreset", "HNL preset\nplugin: Old Name\ngain = 3\n");
+    write(from / "Caf\xC3\xA9.hnlpreset", "HNL preset\ngain = 2\n");
+    write(from / "notes.txt", "not a preset");
+    fs::create_directories(to.parent_path() / "Presets.new"); // left by a copy that was cut short
+    write(to.parent_path() / "Presets.new" / "Half.hnlpreset", "HNL");
+    adopt("Test Plugin", "Old Name");
+    hnl::PresetList list = makeList();
+    check(list.count() == 4 && list.value(list.find("Warm"), kGain) == 3.f && list.find("Caf\xC3\xA9") > 0, "renamed: the presets of the old name are in the list");
+    check(!fs::exists(to / "notes.txt") && !fs::exists(to / "Half.hnlpreset") && !fs::exists(to.parent_path() / "Presets.new"), "renamed: only presets come along");
+    check(fs::exists(from / "Warm.hnlpreset"), "renamed: the old files stay");
+
+    check(list.remove(list.find("Warm")), "renamed: a copied preset can be deleted");
+    adopt("Test Plugin", "Old Name");
+    list.rescan();
+    check(list.find("Warm") < 0 && list.count() == 3, "renamed: a deleted preset does not come back");
+
+    setenv("HNL_PRESET_DIR", from.c_str(), 1);
+    adopt("Test Plugin", "Old Name");
+    check(fs::exists(from / "Warm.hnlpreset"), "renamed: one folder for both names is left alone");
+    unsetenv("HNL_PRESET_DIR");
+    if (home != nullptr) setenv("HOME", was.c_str(), 1);
+}
+
 /** A list too long for one column is spread evenly, so that Save as... never stands in a column of its own. */
 static void testLongList() {
     typedef hnl::ui::PresetBar Bar;
@@ -273,7 +309,9 @@ int main() {
     testBar();
     testLongList();
     fs::remove_all(dir);
-    testDefaultFolder(); // last: it takes HNL_PRESET_DIR away
+    testDefaultFolder(); // takes HNL_PRESET_DIR away
+    testAdopt(dir);
+    fs::remove_all(dir);
     std::printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures ? 1 : 0;
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 hnldesign/c_kick/Klaas Leussink
 
-// HNL Digital Piano: plugin side. Wraps hnl::Piano for DPF and feeds it MIDI.
+// HNL Piano: plugin side. Wraps hnl::Piano for DPF and feeds it MIDI.
 #include <atomic>
 #include <cstring>
 
@@ -21,9 +21,9 @@ public:
     }
 
 protected:
-    const char* getLabel() const override { return "HNLDigitalPiano"; }
+    const char* getLabel() const override { return "HNLPiano"; }
     const char* getDescription() const override {
-        return "Digital pianos in stereo: workstation, FM electric, 1980s stage, 1990s dance, and a concert grand.";
+        return "Pianos in stereo: workstation, FM electric, 1980s stage, 1990s dance, a concert grand, and a recorded concert grand in its hall.";
     }
     const char* getMaker() const override { return "HNL Design"; }
     const char* getHomePage() const override { return "https://hnldesign.nl"; }

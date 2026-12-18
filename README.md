@@ -113,11 +113,11 @@ Every plugin shows its version behind its title, so a screenshot tells which bui
 
 <table>
   <tr>
-    <td rowspan="2" width="380"><a href="plugins/hnl-digital-piano"><img src="plugins/hnl-digital-piano/docs/grand.png" alt="HNL Digital Piano" width="360"></a></td>
-    <th align="left"><a href="plugins/hnl-digital-piano">HNL Digital Piano</a></th>
+    <td rowspan="2" width="380"><a href="plugins/hnl-piano"><img src="plugins/hnl-piano/docs/grand.png" alt="HNL Piano" width="360"></a></td>
+    <th align="left"><a href="plugins/hnl-piano">HNL Piano</a></th>
   </tr>
   <tr>
-    <td valign="top">Five pianos in stereo (workstation, FM electric, 1980s stage, 1990s dance, concert grand), with doubling, reverb and an on-screen keyboard<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Digital-Piano-win64.zip"><b>Download</b></a> · <!-- version:hnl-digital-piano -->v0.12.0<!-- /version --> · beta · Windows 64-bit, VST3 and CLAP</td>
+    <td valign="top">Six pianos in stereo (workstation, FM electric, 1980s stage, 1990s dance, two concert grands), with doubling, reverb and an on-screen keyboard<br><br><a href="https://github.com/c-kick/hnl-vsts/releases/download/downloads/HNL-Piano-win64.zip"><b>Download</b></a> · <!-- version:hnl-piano -->v0.12.0<!-- /version --> · beta · Windows 64-bit, VST3 and CLAP</td>
   </tr>
   <tr>
     <td rowspan="2" width="380"><a href="plugins/hnl-sampler"><img src="plugins/hnl-sampler/docs/preview.png" alt="HNL Sampler" width="360"></a></td>

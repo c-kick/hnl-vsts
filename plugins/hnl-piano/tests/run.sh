@@ -8,18 +8,21 @@
 set -e
 cd "$(dirname "$0")/.."
 ROOT=../..
-OUT=$ROOT/build/hnl-digital-piano-tests
+OUT=$ROOT/build/hnl-piano-tests
 mkdir -p "$OUT"
-g++ -std=c++17 -O2 -Wall -Wextra -o "$OUT/dsp_test" tests/dsp_test.cpp
+g++ -std=gnu++17 -O2 -Wall -Wextra -o "$OUT/dsp_test" tests/dsp_test.cpp ConcertData.cpp -lpthread
 "$OUT/dsp_test"
 # Once more with the flags the plugin itself is built with (DPF: -O3 -ffast-math).
-g++ -std=c++17 -O3 -ffast-math -Wall -Wextra -o "$OUT/dsp_test_release" tests/dsp_test.cpp
+g++ -std=gnu++17 -O3 -ffast-math -Wall -Wextra -o "$OUT/dsp_test_release" tests/dsp_test.cpp ConcertData.cpp -lpthread
 "$OUT/dsp_test_release"
+# Without its recordings the Concert Grand is not there, and the piano plays on with the voice it had.
+g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-function -DNO_CONCERT -o "$OUT/dsp_test_bare" tests/dsp_test.cpp -lpthread
+"$OUT/dsp_test_bare"
 g++ -std=gnu++17 -O2 -w -I$ROOT/dpf/distrho -I. -DDISTRHO_PLUGIN_TARGET_STATIC=1 -o "$OUT/plugin_test" \
-    tests/plugin_test.cpp PianoPlugin.cpp $ROOT/dpf/distrho/src/DistrhoPlugin.cpp
+    tests/plugin_test.cpp PianoPlugin.cpp ConcertData.cpp $ROOT/dpf/distrho/src/DistrhoPlugin.cpp
 "$OUT/plugin_test"
 g++ -std=gnu++17 -O2 -w -I$ROOT/dpf/distrho -I. -DDISTRHO_PLUGIN_TARGET_STATIC=1 -o "$OUT/abuse_test" \
-    tests/abuse_test.cpp PianoPlugin.cpp $ROOT/dpf/distrho/src/DistrhoPlugin.cpp
+    tests/abuse_test.cpp PianoPlugin.cpp ConcertData.cpp $ROOT/dpf/distrho/src/DistrhoPlugin.cpp
 "$OUT/abuse_test"
 # The UI tests see the settings of a new user, not those of whoever runs them.
 export HNL_SETTINGS_DIR="$PWD/$OUT/settings"

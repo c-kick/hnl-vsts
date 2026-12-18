@@ -100,6 +100,17 @@ static const PresetValue kGrandPop[] = {
     {kVoice, 4}, {kVelocity, 65}, {kTone, 20}, {kRelease, 300}, {kReverb, 12},
 };
 
+// The recorded grand in its hall (voice 5). The first is how Open Grand, where its sound comes from, plays it.
+static const PresetValue kConcertGrand[] = {
+    {kVoice, 5}, {kVelocity, 100}, {kReverb, 38},
+};
+static const PresetValue kConcertClose[] = {
+    {kVoice, 5}, {kVelocity, 100}, {kReverb, 20},
+};
+static const PresetValue kConcertDry[] = {
+    {kVoice, 5}, {kVelocity, 100}, {kReverb, 0},
+};
+
 static const Preset kAll[] = {
     {"Default", nullptr, 0},
     HNL_PRESET("House Stabs", kHouseStabs),
@@ -128,6 +139,9 @@ static const Preset kAll[] = {
     HNL_PRESET("Grand Mellow", kGrandMellow),
     HNL_PRESET("Grand Dry", kGrandDry),
     HNL_PRESET("Grand Pop", kGrandPop),
+    HNL_PRESET("Concert Grand", kConcertGrand),
+    HNL_PRESET("Concert Grand Close", kConcertClose),
+    HNL_PRESET("Concert Grand Dry", kConcertDry),
 };
 
 static const int kCount = static_cast<int>(sizeof(kAll) / sizeof(kAll[0]));
@@ -140,7 +154,8 @@ inline float value(int preset, uint32_t id) { return hnl::presetValue(kAll[prese
 
 /** The factory presets followed by the ones the user saved (common/UserPresets.hpp). */
 inline hnl::PresetList list() {
-    return hnl::PresetList("HNL Digital Piano", kAll, kCount, kInputParamCount, [](uint32_t id) {
+    hnl::presetfile::adopt("HNL Piano", "HNL Digital Piano"); // its name up to 0.12.0
+    return hnl::PresetList("HNL Piano", kAll, kCount, kInputParamCount, [](uint32_t id) {
         const ParamInfo& p = kParams[id];
         return hnl::PresetParam{p.symbol, p.min, p.max, p.def};
     }, inPreset);

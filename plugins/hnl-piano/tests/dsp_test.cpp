@@ -708,7 +708,204 @@ static void testResetControllers() {
     check(b.activeVoices() == 0, "and lifts the pedal", "%.0f voices still sounding", static_cast<double>(b.activeVoices()));
 }
 
+#ifdef NO_CONCERT
+/** Built without the recordings: asking for the Concert Grand leaves the voice there was, sounding. */
+static void testWithoutConcert() {
+    const double fs = 48000;
+    Piano m;
+    m.prepare(fs);
+    PianoParams p = plain();
+    p.voice = kConcert;
+    m.setParams(p);
+    m.noteOn(60, 100);
+    Take t{{}, {}, fs};
+    run(m, t, 0.3);
+    check(Bank::missing(kConcert) && m.soundingVoice() == kWorkstation && rms(t.l, fs, 0, 0.3) > 0.001, "no recordings: the old voice plays on", "voice %.0f", static_cast<double>(m.soundingVoice()));
+    Piano n; // the same, asked for on the audio thread
+    n.prepare(fs);
+    n.setParamsRealtime(p);
+    n.noteOn(60, 100);
+    Take u{{}, {}, fs};
+    run(n, u, 0.3);
+    check(n.soundingVoice() == kWorkstation && rms(u.l, fs, 0, 0.3) > 0.001, "and when asked for while playing", "voice %.0f", static_cast<double>(n.soundingVoice()));
+}
+#else
+/** The recorded grand: what holds for recordings, not for waves made to measure. */
+static void testConcert() {
+    const double fs = 48000;
+    Piano keeper; // holds on to the recordings between the pianos made below
+    keeper.prepare(fs);
+    PianoParams p = plain();
+    p.voice = kConcert;
+    p.velocity = 100;
+    const auto t0 = std::chrono::steady_clock::now();
+    keeper.setParams(p);
+    const double load = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    check(keeper.soundingVoice() == kConcert && load < 20.0, "Concert: its recordings load", "%.2f s", load);
+
+    // Every key at every layer sounds, near its pitch (a piano is tuned stretched), without a wait, near the middle.
+    double cents = 0, lean = 0, late = 0, weakest = 1e9;
+    for (int note = 21; note <= 108; ++note)
+        for (int vel : {18, 68, 115}) {
+            const Take t = play(fs, p, note, vel, 0.6);
+            Buf mid(t.l.size());
+            double top = 0;
+            for (size_t i = 0; i < mid.size(); ++i) { mid[i] = 0.5f * (t.l[i] + t.r[i]); top = std::max(top, static_cast<double>(std::fabs(mid[i]))); }
+            weakest = std::min(weakest, linToDb(top));
+            if (note >= 40 && note <= 88) cents = std::max(cents, std::fabs(centsOff(mid, fs, 0.35, noteFreq(note))));
+            lean = std::max(lean, std::fabs(linToDb(rms(t.l, fs, 0, 0.5) / rms(t.r, fs, 0, 0.5))));
+            size_t i = 0;
+            while (std::fabs(mid[i]) < 0.1 * top) ++i;
+            late = std::max(late, 1000.0 * i / fs);
+        }
+    // The limits of the next ones are what the recordings themselves do (measured 2026-12-17): a stretched tuning
+    // with beating unisons (measured on both sides together, where they partly cancel), and some lean of a key to a side, less of it since ConcertTrim.hpp evens that out.
+    check(weakest > -80.0, "Concert: every key sounds", "the weakest peaks at %.1f dBFS", weakest);
+    check(cents < 35.0, "Concert: every key at its pitch", "at most %.1f cents from equal temperament", cents);
+    check(late < 8.0, "Concert: every key speaks at once", "at most %.1f ms to a tenth of the peak", late);
+    check(lean < 6.0, "Concert: no key all on one side", "at most %.1f dB to a side", lean);
+
+    // Harder is louder at every step of velocity, also where one layer takes over from the next.
+    double least = 1e9, most = -1e9;
+    for (int note : {33, 60, 62, 83, 84, 87}) {
+        double last = 0;
+        for (int vel = 8; vel <= 127; vel += 7) {
+            const Take t = play(fs, p, note, vel, 0.3);
+            const double db = linToDb(std::hypot(rms(t.l, fs, 0, 0.3), rms(t.r, fs, 0, 0.3)));
+            if (vel > 8) { least = std::min(least, db - last); most = std::max(most, db - last); }
+            last = db;
+        }
+    }
+    check(least > -0.5 && most < 6.0, "Concert: velocity without holes or jumps", "steps of 7: %+.2f to %+.2f dB", least, most);
+
+    PianoParams flat = p;
+    flat.velocity = 0;
+    const Take s = play(fs, flat, 60, 10, 0.3), h = play(fs, flat, 60, 127, 0.3);
+    check(s.l == h.l && s.r == h.r, "Concert: velocity 0%, every touch the same", "%.1f dBFS", linToDb(rms(s.l, fs, 0, 0.3)));
+
+    const Take a = play(fs, plain(), 60, 100, 0.4);
+    PianoParams d = plain();
+    d.voice = kConcert;
+    const Take b = play(fs, d, 60, 100, 0.4);
+    const double apart = linToDb(std::hypot(rms(b.l, fs, 0, 0.3), rms(b.r, fs, 0, 0.3)) / std::hypot(rms(a.l, fs, 0, 0.3), rms(a.r, fs, 0, 0.3)));
+    check(std::fabs(apart) < 4.0, "Concert: as loud as the workstation voice", "%+.1f dB", apart);
+
+    // Dampers: quick in the middle, slower in the bass, none at the top. The pedal holds them off.
+    const auto fall = [&](int note) {
+        const Take t = play(fs, p, note, 100, 0.3, 0.6);
+        return linToDb(rms(t.l, fs, 0.4, 0.5) / rms(t.l, fs, 0.2, 0.3));
+    };
+    const double low = fall(28), middle = fall(64), top = fall(100);
+    check(middle < -15.0 && low > middle + 3.0 && top > -15.0, "Concert: dampers", "after 0.1 s: bass %.1f, middle %.1f, top %.1f dB", low, middle, top);
+
+    // Struck again and again with the pedal down: the old notes make way, also on the top keys.
+    {
+        Piano m;
+        m.prepare(fs);
+        m.setParams(p);
+        m.reset();
+        Take t{{}, {}, fs};
+        m.controller(64, 127);
+        for (int i = 0; i < 20; ++i) { m.noteOn(60, 90); m.noteOn(100, 90); run(m, t, 0.2); }
+        check(m.activeVoices() <= 8, "Concert: repeated keys do not pile up", "%.0f voices", static_cast<double>(m.activeVoices()));
+    }
+
+    // Held for longer than its recording lasts, a note rings on and dies away, and ends at last. Its level
+    // swings no more than it does in the recording itself, where strings beat against each other.
+    {
+        double step = -1e9, rise = -1e9, left = 1e9;
+        for (int note : {21, 40, 57, 69, 84}) {
+            const Take t = play(fs, p, note, 90, 16.0);
+            const auto level = [&](double at) { return linToDb(std::hypot(rms(t.l, fs, at, at + 0.25), rms(t.r, fs, at, at + 0.25))); };
+            const double ends = concert::kSeconds[note - 21] - concert::kFadeOut;
+            const auto swing = [&](double from, double to) {
+                double most = 0;
+                for (double at = from; at + 0.5 < to && level(at) > -100.0; at += 0.0625) most = std::max(most, std::fabs(level(at + 0.25) - level(at)));
+                return most;
+            };
+            step = std::max(step, swing(ends - 0.4, 15.0) - swing(0.8, ends - concert::kRoundFade));
+            rise = std::max(rise, level(ends + 4.0) - level(ends - 0.5));
+            left = std::min(left, level(ends + 2.0) - level(ends - 0.5));
+        }
+        check(step < 2.0 && rise < -2.0 && left > -40.0, "Concert: a long note rings on past its recording", "swings %+.1f dB against the recording, two seconds on %.1f dB", step, left);
+        Piano m;
+        m.prepare(fs);
+        m.setParams(p);
+        m.reset();
+        Take t{{}, {}, fs};
+        for (int note = 21; note <= 108; note += 3) m.noteOn(note, 127);
+        run(m, t, 90.0);
+        check(m.activeVoices() == 0, "Concert: and ends at last", "%.0f voices left after 90 s", static_cast<double>(m.activeVoices()));
+    }
+
+    // The hall, at any sample rate: as loud, ringing for seconds, then exactly silent.
+    PianoParams wet = p;
+    wet.reverb = 100;
+    double base = 0, off = 0;
+    bool quiet = true, rings = true;
+    for (double rate : {48000.0, 8000.0, 44100.0, 88200.0, 96000.0, 192000.0, 384000.0}) {
+        const Take t = play(rate, wet, 60, 100, 0.3, 6.0);
+        const double db = linToDb(std::hypot(rms(t.l, rate, 0, 0.3), rms(t.r, rate, 0, 0.3))), tail = linToDb(rms(t.l, rate, 1.0, 1.2)) - db;
+        if (rate == 48000.0) base = db;
+        off = std::max(off, std::fabs(db - base));
+        rings = rings && tail > -60.0 && tail < -15.0;
+        quiet = quiet && rms(t.l, rate, 5.5, 6.2) == 0.0 && rms(t.r, rate, 5.5, 6.2) == 0.0;
+    }
+    check(off < 1.0, "Concert: the hall at 8 to 384 kHz", "levels at most %.2f dB apart", off);
+    check(rings && quiet, "Concert: the hall rings on, then falls silent", "%.0f %.0f", rings, quiet);
+
+    // Reverb from dry to full: no dip on the way, where dry and hall are mixed.
+    double lowest = 1e9, highest = -1e9;
+    for (int reverb = 0; reverb <= 100; reverb += 5) {
+        wet.reverb = reverb;
+        const Take t = play(fs, wet, 60, 100, 0.3);
+        const double db = linToDb(std::hypot(rms(t.l, fs, 0, 0.3), rms(t.r, fs, 0, 0.3)));
+        lowest = std::min(lowest, db);
+        highest = std::max(highest, db);
+    }
+    check(highest - lowest < 5.0, "Concert: reverb from dry to the hall", "levels %.1f dB apart", highest - lowest);
+
+    // Speed: all voices at once in the hall.
+    {
+        Piano m;
+        m.prepare(fs);
+        wet.reverb = 100;
+        m.setParams(wet);
+        m.reset();
+        m.controller(64, 127);
+        for (int note = 30; note < 94; ++note) m.noteOn(note, 100);
+        Take t{{}, {}, fs};
+        const std::clock_t c0 = std::clock();
+        run(m, t, 2.0);
+        const double seconds = static_cast<double>(std::clock() - c0) / CLOCKS_PER_SEC;
+        check(seconds < 1.0, "Concert: speed, 64 voices and the hall", "%.1fx real time", 2.0 / seconds);
+    }
+}
+
+/** The recordings go when the last piano goes, and come back. Runs after testConcert. */
+static void testConcertLetGo() {
+    check(Bank::ready(kConcert) == nullptr, "Concert: the memory is given back", "%.0f", 0.0);
+    Piano m; // asked for on the audio thread this time
+    m.prepare(48000);
+    PianoParams p = plain();
+    p.voice = kConcert;
+    m.setParamsRealtime(p);
+    Take t{{}, {}, 48000};
+    double waited = 0;
+    for (; waited < 20000.0 && m.soundingVoice() != kConcert; waited += 5.0) {
+        run(m, t, 0.005);
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(m.soundingVoice() == kConcert, "Concert: and loads again while playing", "after %.0f ms", waited);
+}
+#endif
+
 int main() {
+#ifdef NO_CONCERT
+    testWithoutConcert();
+    std::printf("%s\n", failures ? "FAILED" : "ALL PASSED");
+    return failures ? 1 : 0;
+#else
     testRealtimeVoiceChange();
     testSpeed();
     testFm();
@@ -716,6 +913,8 @@ int main() {
     testWaves(kDance, "Dance");
     testWaves(kGrand, "Grand");
     testGrand();
+    testConcert();
+    testConcertLetGo();
     testPitch();
     testVibrato();
     testLevels();
@@ -726,4 +925,5 @@ int main() {
     testResetControllers();
     std::printf("%s\n", failures ? "FAILED" : "ALL PASSED");
     return failures ? 1 : 0;
+#endif
 }

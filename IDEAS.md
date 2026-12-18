@@ -20,7 +20,7 @@ plugins that have not been started.
   second Diffuse pattern to choose from.
 - **HNL Transient Shaper:** an output soft clipper for the boosted peaks, and shaping of only the range the
   detector listens to (multiband).
-- **HNL Digital Piano:** more voices, once there are reference recordings to fit them to (single notes across
+- **HNL Piano:** more voices, once there are reference recordings to fit them to (single notes across
   the keyboard, dry): an early sampled grand, a General MIDI piano, an electric grand (CP-70 style), the
   workstation organ. The Dance 90s voice would gain most from proper single-note references. The emulator used
   for the Stage 80s voice also holds that machine's electric pianos, harpsichord, clavi and vibraphone.
@@ -64,7 +64,7 @@ and of the vinyl half of the lo-fi unit. Cassette wobble is in the tape plugins.
 ## Modulation and space
 
 - **Plate/hall reverb:** a full standalone reverb with pre-delay, size, decay, damping and modulation. The
-  reverbs inside HNL Master, HNL Tape Echo and HNL Digital Piano are deliberately simple.
+  reverbs inside HNL Master, HNL Tape Echo and HNL Piano are deliberately simple.
 - **Chorus/ensemble:** the bucket-brigade chorus of 80s string machines and polysynths, plus a wide
   "dimension" mode. Can reuse the moving delay of the tape plugins.
 - **Phaser** and **tape-style flanger.**
@@ -81,7 +81,7 @@ Built: HNL Analyzer, which took the place of the loudness and spectrum meter.
 
 ## Instruments
 
-Built: the digital piano, the sampler and the pad synthesizer.
+Built: the piano, the sampler and the pad synthesizer.
 
 - **Drum machine.**
 

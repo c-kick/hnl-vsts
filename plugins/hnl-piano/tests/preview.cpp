@@ -36,6 +36,11 @@ int main(int argc, char** argv) {
         click.pos.y = 390;
         ui->onMouse(click);
     }
+    if (mode == "concert") {
+        ui->parameterChanged(kVoice, 5.0f);
+        ui->parameterChanged(kVelocity, 100.0f);
+        ui->parameterChanged(kReverb, 100.0f);
+    }
     if (mode == "help") {
         DISTRHO::MouseEvent click; // the ? button
         click.pos.x = UI_BASE_WIDTH - 52;

@@ -5,8 +5,10 @@
 #define DISTRHO_PLUGIN_INFO_H_INCLUDED
 
 #define DISTRHO_PLUGIN_BRAND   "HNL Design"
-#define DISTRHO_PLUGIN_NAME    "HNL Digital Piano"
-#define DISTRHO_PLUGIN_URI     "https://hnldesign.nl/plugins/hnl-digital-piano"
+#define DISTRHO_PLUGIN_NAME    "HNL Piano"
+#define DISTRHO_PLUGIN_URI     "https://hnldesign.nl/plugins/hnl-piano"
+// The plugin was called HNL Digital Piano up to 0.12.0. Songs find it by the CLAP ID and the unique ID (VST3), so
+// those two keep their old values.
 #define DISTRHO_PLUGIN_CLAP_ID "nl.hnldesign.digital-piano"
 
 #define DISTRHO_PLUGIN_BRAND_ID  HnlD
@@ -14,7 +16,7 @@
 
 // The version: reported to the host, shown behind the title, and read by package.sh.
 #define HNL_VERSION_MAJOR 0
-#define HNL_VERSION_MINOR 12
+#define HNL_VERSION_MINOR 13
 #define HNL_VERSION_PATCH 0
 
 #define DISTRHO_PLUGIN_HAS_UI          1
